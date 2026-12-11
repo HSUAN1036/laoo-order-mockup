@@ -1,0 +1,835 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>老窩咖啡門市營運儀表板｜叫貨分析介面模擬</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@600&display=swap">
+<style>
+/* ===== 以下沿用現有儀表板 public/style.css（原樣複製） ===== */
+/* VOICE work: 內部營運儀表板
+   IDEA 烘豆廠的出貨看板：深焙色頁首，白底數據，烘焙橘標出今年
+   PICTURE 每月今年對去年的折線 + 各店點線排行
+   COLOUR 白底、墨色 #1d1713、深焙 #2b1d16 頁首、烘焙橘 #c4532f、灰褐 #b3a69b 去年
+   TYPE Noto Serif TC 標題數字 + Noto Sans TC 內文
+   LAYOUT 桌機：標題與篩選一列、四張 KPI、雙欄圖表、全寬熱度圖；手機全部堆疊 */
+
+/* ===== 色彩變數：light-dark(淺色, 深色) 會依系統深淺色模式自動切換 =====
+   --cur 今年（烘焙橘）、--prev 去年（灰褐）、--good/--bad/--warn 成長/衰退/提醒 */
+:root{color-scheme:light dark;
+  --bg:light-dark(#ffffff,#16110e);--ink:light-dark(#1d1713,#f1e9e2);--muted:light-dark(#6f6259,#b0a398);
+  --panel:light-dark(#faf7f4,#211915);--line:light-dark(#e7dfd8,#3a2e27);
+  --top:#2b1d16;--top-ink:#f4ebe3;--cur:light-dark(#c4532f,#ec7a52);--prev:light-dark(#b3a69b,#7d6f65);
+  --good:light-dark(#1f7a4d,#5cc58e);--bad:light-dark(#b42318,#f0796f);--warn:light-dark(#9a6200,#e6b04f);
+  --grid:light-dark(#efe8e2,#2c231e)}
+/* ===== 基本設定與版面 ===== */
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:1240px;margin:0 auto;padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px))}
+/* ===== 頁首：品牌、分頁按鈕、登入者 ===== */
+.band.top{background:var(--top);color:var(--top-ink);padding-top:env(safe-area-inset-top,0px)}
+.topbar{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;min-height:60px;padding-block:8px}
+.brand{font:600 20px "Noto Serif TC",serif;white-space:nowrap}
+.brand span{font:400 14px "Noto Sans TC",sans-serif;opacity:.75;margin-left:10px}
+/* 測試版標籤（客戶版不顯示） */
+.brand .env{font:700 12px "Noto Sans TC",sans-serif;background:#e6b04f;color:#2b1d16;border-radius:4px;padding:2px 6px;margin-left:10px;vertical-align:3px}
+.tabs{display:flex;gap:4px;flex-wrap:wrap;flex:1}
+.tabs button{font:inherit;font-size:14px;color:var(--top-ink);background:transparent;border:0;border-radius:6px;padding:8px 12px;cursor:pointer;opacity:.75}
+.tabs button[aria-pressed=true]{background:rgba(255,255,255,.14);opacity:1;font-weight:500}
+.who{display:flex;gap:10px;align-items:center;font-size:13px;opacity:.9;margin-left:auto}
+/* ===== 畫面區塊與文字 ===== */
+main{padding-block:28px 64px}
+.view{display:flex;flex-direction:column;gap:20px}
+.view.center{align-items:center;text-align:center;padding-top:12vh}
+h1{font:600 clamp(26px,3.6vw,36px)/1.15 "Noto Serif TC",serif;margin:0;letter-spacing:-.01em}
+h2{font-size:17px;font-weight:500;margin:0 0 2px}
+.lead{font-size:18px;margin:8px 0 0;max-width:60ch}
+/* 篩選列的年份、月份選單加上顏色，和上面的期間標籤對應 */
+
+.lead b{white-space:nowrap}
+/* 摘要句裡的期間：橘色本期、灰褐對比年 */
+.lead .pc{color:var(--cur);font-weight:700;white-space:nowrap}
+.lead .pp{color:var(--muted);font-weight:700;white-space:nowrap}
+.muted{color:var(--muted)}.small{font-size:13px;margin:0}
+.err{color:var(--bad)}.good{color:var(--good)}.bad{color:var(--bad)}.warnc{color:var(--warn)}
+/* ===== 按鈕：.pri 主要動作、.big 登入按鈕、.ghost 頁首登出；aria-pressed=true 為選取中 ===== */
+.btn{font:inherit;font-size:14px;padding:8px 14px;min-height:38px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:6px}
+.btn:hover{border-color:var(--muted)}
+.btn[aria-pressed=true],.btn.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.btn.pri:disabled{opacity:.4;cursor:not-allowed}
+.btn.big{font-size:16px;padding:12px 22px}
+.btn.ghost{background:transparent;color:inherit;border-color:rgba(255,255,255,.35);min-height:32px;padding:4px 10px}
+/* ===== 篩選列與表單欄位（字級 16px，避免 iOS 點選時自動放大） ===== */
+.filters{display:flex;flex-wrap:wrap;gap:12px;align-items:end}
+.filters label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
+.filters label.chk{flex-direction:row;align-items:center;gap:6px;color:var(--ink);font-size:14px;min-height:38px}
+select,input[type=number],input[type=text],input[type=email]{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:7px 10px;min-height:38px}
+select{min-width:7.5em}
+/* ===== 店家複選下拉：details 展開後顯示勾選清單 ===== */
+.filters .fl{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
+.ms{position:relative}
+.ms summary{list-style:none;cursor:pointer;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:7px 30px 7px 10px;min-height:38px;min-width:9em;max-width:16em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;position:relative}
+.ms summary::-webkit-details-marker{display:none}
+.ms summary::after{content:"";position:absolute;right:11px;top:50%;width:6px;height:6px;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:translateY(-70%) rotate(45deg)}
+.ms[open] summary{border-color:var(--muted)}
+.ms-panel{position:absolute;z-index:8;top:calc(100% + 4px);left:0;width:min(20em,86vw);background:var(--bg);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.14);padding:10px;display:flex;flex-direction:column;gap:8px}
+.ms-panel input[type=search]{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 10px;width:100%}
+.ms-act{display:flex;gap:6px}
+.ms-list{max-height:300px;overflow-y:auto;display:flex;flex-direction:column}
+.ms-list label{display:flex;flex-direction:row;align-items:center;gap:8px;padding:5px 4px;font-size:14px;color:var(--ink);border-radius:6px;cursor:pointer}
+.ms-list label:hover{background:color-mix(in srgb,var(--ink) 6%,transparent)}
+.ms-list label span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ms-list label input{flex:none;margin:0}input[type=checkbox]{width:18px;height:18px;accent-color:var(--cur)}
+/* ===== KPI 卡片與雙欄圖表（880px 以下改單欄） ===== */
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(11em,1fr));gap:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px}
+.kpi{display:flex;flex-direction:column;gap:2px}
+.kpi .v{font:600 clamp(26px,3vw,34px)/1.2 "Noto Serif TC",serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+.kpi .n{font-size:13px;color:var(--muted)}
+/* 醒目的 KPI 卡片（本期、增減）：橘框、淡橘底 */
+.kpi.hot{border:2px solid var(--cur);background:color-mix(in srgb,var(--cur) 8%,var(--bg))}
+.kpi.hot > .n:first-child{color:var(--cur);font-weight:500}
+.grid2{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:12px}
+@media(max-width:880px){.grid2{grid-template-columns:minmax(0,1fr)}}
+/* ===== 每月折線圖（SVG）與滑過提示框 ===== */
+.legend{display:flex;gap:18px;font-size:13px;color:var(--muted);margin:8px 0 4px}
+.legend b{font-weight:500}
+.sw{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+.sw.cur{background:var(--cur)}.sw.prev{background:var(--prev)}
+.fig{position:relative;height:320px}
+.fig svg{display:block;width:100%;height:100%}
+.fig text{font-size:12px;fill:var(--muted);paint-order:stroke;stroke:var(--panel);stroke-width:3px}
+.tip{position:fixed;pointer-events:none;background:var(--bg);border:1px solid var(--line);box-shadow:0 4px 14px rgba(0,0,0,.12);border-radius:8px;padding:6px 10px;font-size:13px;white-space:nowrap;z-index:9}
+/* ===== 店家排行（點線圖）：.rr 一列、.trk 軌道、i 連線、b 圓點 ===== */
+.seg{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.seg .inl{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--muted)}
+.rank{max-height:520px;overflow-y:auto}
+.rr{display:grid;grid-template-columns:8.5em minmax(0,1fr) 3.2em 4.4em;gap:8px;align-items:center;padding:5px 6px;font-size:13px;cursor:pointer;border-radius:6px}
+.rr:hover{background:color-mix(in srgb,var(--ink) 6%,transparent)}
+.rr.on{background:color-mix(in srgb,var(--cur) 14%,transparent);font-weight:500}
+.rr .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.trk{position:relative;height:14px}
+.trk i{position:absolute;top:6px;height:2px;background:var(--line)}
+.trk b{position:absolute;top:2px;width:10px;height:10px;border-radius:50%;margin-left:-5px}
+/* 雙長條：.p 對比年（灰）、.c 本期（橘），上下並排 */
+.bars{display:flex;flex-direction:column;gap:2px;padding-block:2px}
+.bars i{display:block;height:7px;border-radius:0 3px 3px 0;min-width:1px}
+.bars .p{background:var(--prev)}.bars .c{background:var(--cur)}
+/* 卡片標題列：標題靠左、圖形切換按鈕靠右上 */
+.card-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap}
+.seg.mini{margin:0;gap:4px}
+.seg.mini .btn{min-height:30px;padding:3px 10px;font-size:13px}
+/* ===== 熱度圖：.hg 格線（店名 + 12 個月 + 合計）、.hn 店名、.hh 標題、.sel 選定月份 ===== */
+.scroll{overflow-x:auto}
+.hg{display:grid;grid-template-columns:8.5em repeat(12,minmax(28px,1fr)) 3.4em;gap:2px;font-size:13px;min-width:560px}
+.hg div{padding:3px 2px;text-align:center;font-variant-numeric:tabular-nums;border-radius:3px}
+.hg .hn{text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hg .hh{color:var(--muted);font-size:12px}
+.hg .sel{outline:1px solid var(--muted)}
+/* ===== 表格：數字靠右，前兩欄（月份/店家等）靠左；.entry 為輸入資料表格 ===== */
+.tbl{border-collapse:collapse;width:100%;font-size:14px}
+.tbl th,.tbl td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.tbl th{font-weight:500;color:var(--muted);font-size:13px}
+.tbl th:nth-child(-n+2),.tbl td:nth-child(-n+2){text-align:left}
+.tbl td.note{white-space:normal;text-align:left;min-width:10em;color:var(--muted)}
+.entry input[type=number]{width:6.5em;text-align:right}
+.entry input[type=text]{width:7.5em}
+/* 輸入表格：第 1 欄店家靠左，其他靠右（覆寫 .tbl 前兩欄靠左） */
+.tbl.entry th:nth-child(2),.tbl.entry td:nth-child(2){text-align:right}
+.entry .code{display:inline-block;min-width:4.2em;margin-right:10px;color:var(--muted);font-variant-numeric:tabular-nums}
+.entry select{font-size:15px;min-width:12em}
+.entry .e-newf{display:inline-flex;gap:6px;margin-left:6px}
+.entry .e-newf input[type=text]{width:6em}
+.entry .e-del{border:0;background:transparent;color:var(--muted);font-size:18px;line-height:1;cursor:pointer;padding:4px 8px;border-radius:6px}
+.entry .e-del:hover{color:var(--bad);background:color-mix(in srgb,var(--bad) 10%,transparent)}
+#e-file a{color:var(--cur);margin-left:4px}
+/* 輸入方式切換：兩個大按鈕，選取中的是橘框 */
+.modes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;max-width:620px}
+.mode{font:inherit;color:var(--ink);text-align:left;border:2px solid var(--line);border-radius:12px;padding:12px 16px;background:var(--panel);cursor:pointer;display:flex;flex-direction:column;gap:2px}
+.mode:hover{border-color:var(--muted)}
+.mode b{font-size:17px;font-weight:700}
+.mode span{font-size:13px;color:var(--muted)}
+.mode[aria-pressed=true]{border-color:var(--cur);background:color-mix(in srgb,var(--cur) 10%,var(--bg))}
+.mode[aria-pressed=true] b{color:var(--cur)}
+.entry .had{font-size:12px;color:var(--warn);margin-left:8px;white-space:nowrap}
+.stack{display:flex;flex-direction:column;gap:14px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.entry tr.changed td{background:color-mix(in srgb,var(--cur) 9%,transparent)}
+/* ===== 帳號管理 ===== */
+#m-email{width:min(22em,80vw)}
+#m-tbl select{min-width:6.5em;font-size:14px;min-height:32px;padding:4px 8px}
+.btn.sm{min-height:32px;padding:4px 10px;font-size:13px}
+/* ===== 上傳拖曳區與寫入預覽（.box.e 錯誤、.box.w 提醒） ===== */
+.actions{display:flex;gap:10px;flex-wrap:wrap}
+.drop{display:flex;flex-direction:column;gap:6px;align-items:center;justify-content:center;border:2px dashed var(--line);border-radius:12px;padding:36px 16px;text-align:center;cursor:pointer;background:var(--panel)}
+.drop.over{border-color:var(--cur)}
+.drop input{position:absolute;width:1px;height:1px;opacity:0}
+.drop:focus-within{outline:2px solid var(--cur)}
+.pv{display:flex;flex-direction:column;gap:14px}
+.issues{margin:0;padding-left:20px;font-size:14px}
+.issues li{margin:3px 0}
+.box{border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.box.e{border-color:var(--bad)}.box.w{border-color:var(--warn)}.box.ok{border-color:var(--good)}
+details summary{cursor:pointer;font-size:14px}
+/* ===== 手機版微調 ===== */
+@media(max-width:600px){.tbl{font-size:13px}.tbl th,.tbl td{padding:6px 4px}.brand span{display:none}}
+
+
+/* ===== 以下是這份模擬新增的樣式 ===== */
+.mockbar{background:color-mix(in srgb,var(--warn) 16%,var(--bg));border-bottom:1px solid color-mix(in srgb,var(--warn) 40%,transparent);font-size:13px}
+.mockbar .wrap{padding-block:8px}
+.tabs button.dim{opacity:.45}
+.ph{display:inline-block;font:500 12px/1.6 "Noto Sans TC",sans-serif;border-radius:4px;padding:0 6px;margin-left:6px;vertical-align:2px;white-space:nowrap}
+.ph.p1{background:color-mix(in srgb,var(--good) 14%,transparent);color:var(--good)}
+.ph.p2{background:color-mix(in srgb,var(--warn) 16%,transparent);color:var(--warn)}
+.ph.p3{background:color-mix(in srgb,var(--prev) 25%,transparent);color:var(--muted)}
+.todo{border:1.5px dashed var(--line);background:transparent}
+.todo .v{color:var(--muted)}
+.ghostbox{border:1.5px dashed var(--line);border-radius:10px;padding:22px;text-align:center;color:var(--muted);font-size:14px}
+.doc{max-width:860px;display:flex;flex-direction:column;gap:22px}
+.doc h2{font:600 21px/1.3 "Noto Serif TC",serif;margin:0 0 8px}
+.doc p,.doc li{max-width:70ch}
+.doc ol,.doc ul{margin:0;padding-left:22px}.doc li{margin:4px 0}
+.quote{border-left:3px solid var(--cur);padding:6px 14px;background:var(--panel);border-radius:0 8px 8px 0}
+.tbl td.wrapc{white-space:normal;text-align:left}
+.tbl.doc-t td,.tbl.doc-t th{text-align:left;white-space:normal;vertical-align:top}
+.tag{display:inline-block;font-size:12px;border-radius:4px;padding:0 6px;margin:1px 3px 1px 0;white-space:nowrap;border:1px solid currentColor}
+.tag.hi{color:var(--bad)}.tag.up{color:var(--good)}.tag.mid{color:var(--warn)}.tag.info{color:var(--muted)}.tag.known{color:var(--muted);border-style:dashed}
+.tbl tbody tr.click{cursor:pointer}
+.tbl tbody tr.click:hover td{background:color-mix(in srgb,var(--ink) 5%,transparent)}
+.st{font-size:12px;color:var(--muted)}
+.hg.amt{grid-template-columns:9.5em repeat(11,minmax(40px,1fr)) 4.2em;min-width:720px}
+.hg .ded{box-shadow:inset 0 0 0 2px var(--warn)}
+.hg .neg{color:var(--bad);font-weight:700}
+.vc1{--vc:light-dark(#c4532f,#ec7a52)}.vc2{--vc:light-dark(#2f6f8f,#6fb3d6)}.vc3{--vc:light-dark(#6f8a1f,#a9c65a)}.vc4{--vc:light-dark(#7a4e9c,#b892d8)}
+.vdot{display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--vc);margin-right:4px;vertical-align:-1px}
+.vgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px 24px;margin-top:8px}
+@media(max-width:1100px){.vgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.vgrid{grid-template-columns:minmax(0,1fr)}}
+.vcol h3{margin:0 0 6px;font-size:16px} .vcol .lnk{font:inherit;font-weight:700;border:0;background:none;padding:0;color:var(--ink);cursor:pointer} .vcol .lnk:hover{text-decoration:underline}
+.vcol .ibar{grid-template-columns:minmax(0,1fr) 56px 4em}
+.ibar{display:grid;grid-template-columns:minmax(0,11em) minmax(0,1fr) 5.5em;gap:8px;align-items:center;font-size:13px;margin:4px 0}
+.ibar .b{height:12px;border-radius:2px;background:var(--vc)} .ibar .n{text-align:right;font-variant-numeric:tabular-nums}
+.ibar .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.crit{margin:8px 0 10px;border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:var(--panel)}
+.crit summary{cursor:pointer;font-size:14px;font-weight:600}
+.crit[open] summary{margin-bottom:6px}
+.crit td{text-align:left}
+.wt{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;margin-top:10px}
+.wc{border:1px solid color-mix(in srgb,var(--bad) 45%,var(--line));border-radius:10px;padding:12px;background:var(--bg);display:flex;flex-direction:column;gap:6px}
+.wc h3{margin:0;font-size:16px;display:flex;justify-content:space-between;align-items:center;gap:6px}
+.wc .why{font-size:13px} .wc .sub{font-size:12px;color:var(--muted)}
+.wc svg{width:100%;height:44px;display:block}
+.wc .acts{display:flex;gap:6px;margin-top:auto}
+.fig.sc{height:auto} .fig.sc svg{height:auto}
+.sc-q{font-size:13px;border-radius:8px;padding:8px 10px;margin-bottom:8px;background:var(--panel);border:1px solid var(--line)}
+.sc-q b{display:block;margin-bottom:2px} .sc-q .ls{color:var(--muted)}
+.sc-q.hot{border-color:color-mix(in srgb,var(--bad) 50%,var(--line))}
+.kpi .spk{width:100%;height:26px;display:block;margin-top:4px}
+.shr{display:inline-block;width:46px;height:8px;background:var(--grid);border-radius:2px;margin-right:6px;vertical-align:0;overflow:hidden}.shr i{display:block;height:100%;background:var(--cur)}
+.kbtn{font:inherit;color:inherit;text-align:left;cursor:pointer;display:flex;flex-direction:column}
+.kbtn:hover{border-color:var(--bad)}
+#mo-chart text{font-size:15px}
+#mo-chart rect.bar{cursor:pointer} #mo-chart rect.bar:hover{filter:brightness(1.15)}
+.legend .ln{display:inline-block;width:18px;border-top:2px dashed;vertical-align:4px;margin-right:4px}
+.legend .dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--muted);margin-right:4px;vertical-align:-1px}
+#t10-tbl td:nth-child(2){text-align:left}
+.sbar{position:relative;display:inline-block;width:110px;height:20px;vertical-align:middle;white-space:nowrap}
+.sbar i{position:absolute;left:0;top:0;bottom:0;border-radius:3px;background:color-mix(in srgb,var(--cur) 45%,transparent)}
+.sbar b{position:relative;padding-left:6px;line-height:20px;font-weight:600;font-variant-numeric:tabular-nums}
+.pdv{position:relative;display:inline-block;width:110px;height:12px;vertical-align:-1px;margin-right:6px;background:linear-gradient(var(--muted),var(--muted)) center/1px 100% no-repeat}
+.pdv i{position:absolute;top:1px;bottom:1px;border-radius:2px} .pdv i.pos{background:var(--good)} .pdv i.neg{background:var(--bad)}
+.pwk{display:inline-flex;align-items:flex-end;gap:2px;height:22px;vertical-align:middle} .pwk i{display:block;width:8px;border-radius:1px} .pwk em{width:8px}
+td.dv{white-space:nowrap} .dvt{position:relative;display:inline-block;width:90px;height:12px;vertical-align:-1px;margin-right:8px;background:linear-gradient(var(--muted),var(--muted)) center/1px 100% no-repeat}
+.dvt i{position:absolute;top:1px;bottom:1px;border-radius:2px} .dvt i.pos{background:var(--good)} .dvt i.neg{background:var(--bad)}
+.dvt em{position:absolute;top:-5px;font-style:normal;font-weight:700;color:var(--good)} .dvt em.r{right:-6px} .dvt em.l{left:-6px;transform:scaleX(-1);color:var(--bad)}
+td.dv b{display:inline-block;min-width:4.2em;text-align:right} .t10b{display:inline-block;height:10px;background:var(--cur);border-radius:2px;vertical-align:0;margin-right:8px}
+#ov-tbl.only tbody tr:not(.flag){display:none}
+.secbar{position:sticky;top:0;z-index:9;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(6px);border-bottom:1px solid var(--line)}
+.secbar[hidden]{display:none}
+.secbar .wrap{display:flex;align-items:stretch;gap:4px}
+.secbar .chips{display:flex;gap:4px;overflow-x:auto;flex:1;scrollbar-width:none}
+.secbar .chips button,.secbar .top-btn{font:inherit;font-size:14px;white-space:nowrap;border:0;border-bottom:2px solid transparent;background:none;color:var(--muted);padding:10px 12px 8px;cursor:pointer;min-height:40px}
+.secbar .chips button:hover,.secbar .top-btn:hover{color:var(--ink)}
+.secbar .chips button[aria-current="true"]{color:var(--ink);border-bottom-color:var(--cur);font-weight:600}
+.secbar .top-btn{flex:none}
+main section.card{scroll-margin-top:56px}
+.pc-periods{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+.pc-p{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:8px;padding:6px 10px;background:var(--panel);font-size:13px}
+.pc-p i{width:10px;height:10px;border-radius:2px;background:var(--pc)} .pc-p .x{border:0;background:none;color:var(--muted);cursor:pointer;font-size:15px;padding:0 2px}
+.pc-p.add{border-style:dashed;cursor:pointer;color:var(--muted)}
+.pc-a{--pc:var(--prev)} .pc-b{--pc:var(--cur)}
+.pc-est{margin-top:10px;border:1px dashed var(--line);border-radius:8px;padding:10px 12px;font-size:13px}
+.pc-est input{width:3.5em;font:inherit;padding:2px 4px;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--ink)}
+#pc-tbl th.g{border-left:1px solid var(--line)} #pc-tbl th[colspan]{text-align:center} #pc-tbl td.g{border-left:1px solid var(--line)}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+@media(max-width:880px){.grid3{grid-template-columns:minmax(0,1fr)}}
+.modes.three{grid-template-columns:repeat(3,minmax(0,1fr));max-width:none}
+@media(max-width:880px){.modes.four{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;font-size:12px;max-width:320px;opacity:.55}
+.cal div{aspect-ratio:1.4;border-radius:4px;background:var(--grid);display:flex;align-items:center;justify-content:center}
+.cal div.o{background:var(--cur);color:#fff}
+.fig.sm{height:220px}
+.flow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:14px}
+.flow span{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:6px 10px}
+.flow i{font-style:normal;color:var(--muted)}
+</style>
+</head>
+<body>
+
+<header class="band top">
+  <div class="wrap topbar">
+    <div class="brand">老窩咖啡<span>門市營運儀表板</span><b class="env">介面模擬・示範資料</b></div>
+    <nav class="tabs" id="tabs">
+      <button type="button" data-tab="sales" aria-pressed="false">銷售儀表板</button>
+      <button type="button" data-tab="order" aria-pressed="true">叫貨分析</button>
+      <button type="button" data-tab="vendor" aria-pressed="false">外部廠商</button>
+      <button type="button" data-tab="entry" aria-pressed="false">輸入資料</button>
+      <button type="button" data-tab="keep" aria-pressed="false">更新紀錄</button>
+      <button type="button" data-tab="keep" aria-pressed="false">帳號管理</button>
+    </nav>
+    <div class="who"><span>總部管理員</span><button type="button" class="btn ghost">登出</button></div>
+  </div>
+</header>
+<nav class="secbar" id="secbar" aria-label="跳到區塊"><div class="wrap"><div class="chips" id="toc-list"></div><button type="button" class="top-btn" data-jump="top" title="回到最上面">↑ 頂端</button></div></nav>
+
+<main class="wrap">
+<p class="muted small" style="margin:12px 0 0">示範資料：店名已改為代號，金額已依固定比例調整，比例與增減不變。</p>
+
+<!-- ===== 叫貨分析（新增分頁） ===== -->
+<section class="view" data-view="order">
+  <div class="headline">
+    <h1>叫貨分析</h1>
+    <p class="lead" id="ov-lead"></p>
+    <p class="muted small">資料涵蓋：叫貨金額 2026-01 ~ 2026-11。外部廠商另見「外部廠商」分頁。</p>
+  </div>
+  <div class="filters">
+    <label>年份<select><option>2026</option></select></label>
+    <label>月份<select><option>11 月</option></select></label>
+    <label>比較基準<select><option>去年同月</option><option>上個月</option><option>近 3 個月平均</option></select></label>
+    <label>店家類別<select><option>全部類別</option><option>A 系列門市</option><option>B 系列門市</option><option>LAOO 直營</option></select></label>
+    <label>店家<select><option>全部店家</option></select></label>
+    <label class="chk"><input type="checkbox" checked> 扣除囤貨</label>
+    <button type="button" class="btn">重設</button>
+  </div>
+  <div class="kpis" id="ov-kpis"></div>
+
+  <section class="card">
+    <h2>2026 年每月叫貨總額（元）</h2>
+    <p class="muted small">全體門市合計，6 月含囤貨。滑鼠移到柱子上看店數、平均每店、比上月等。</p>
+    <div class="legend"><span><i class="sw" style="background:#8b6240"></i><b>2026 每月</b></span><span><i class="ln" style="border-color:var(--cur)"></i><b>2026 月平均 <span id="lg26"></span></b></span><span><i class="ln" style="border-color:var(--muted)"></i><b>2025 月平均 <span id="lg25"></span></b></span><span><i class="sw" style="background:var(--prev)"></i><b>2025 年 11 月（去年同月）</b></span></div>
+    <div class="fig sc" id="mo-chart"></div>
+    <p class="muted small">2025 年目前只有 1–11 月合計和 11 月，所以先畫月平均。拿到 2025 年逐月金額後，每個月可以和去年同月並排比。</p>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>前十大叫貨門市</h2><div class="seg mini" id="t10-seg"><button type="button" class="btn" data-t10="m" aria-pressed="true">11 月</button><button type="button" class="btn" data-t10="y" aria-pressed="false">1–11 月累計</button></div></div>
+    <p class="muted small" id="t10-lead"></p>
+    <div class="scroll"><table class="tbl" id="t10-tbl"></table></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>各店叫貨一覽 <span class="muted small" id="al-lead"></span></h2><div class="seg mini" id="of-seg"><button type="button" class="btn" data-of="all" aria-pressed="true">全部</button><button type="button" class="btn" data-of="flag" aria-pressed="false">只看需要注意</button></div></div>
+    <p class="muted small">點一列看門市明細。</p>
+    <details class="crit">
+      <summary>怎麼判斷「需要注意」？</summary>
+      <p class="small">和<b>比較基準</b>（上方篩選，預設去年同月；新店沒有去年資料，改用近 3 個月平均）相比，符合任一條就算：</p>
+      <ul class="small" style="margin:4px 0">
+        <li><span class="tag hi">叫貨減少</span>少 <b>30%</b> 以上，而且少 <b>1 萬元</b>以上</li>
+        <li><span class="tag hi">幾乎沒叫貨</span>當月叫貨低於 <b>5,000 元</b></li>
+      </ul>
+      <p class="small">下面兩種只標示，<b>不算</b>需要注意：<span class="tag up">大幅增加</span>多 30% 以上且多 1 萬元以上；<span class="tag info">資料提醒</span>負數、6 月疑似囤貨沒扣，請確認資料。今年開業、更換業主、事故歇業、已歇業的店不判斷異常，看「狀態」欄。</p>
+      <p class="muted small">30%、1 萬元、5,000 元由管理員在「門檻設定」調整。 <button type="button" class="btn sm">門檻設定</button></p>
+    </details>
+    <div class="scroll"><table class="tbl" id="ov-tbl"><thead><tr><th>店家</th><th>叫貨金額</th><th style="text-align:left">占全部門市</th><th>比上月</th><th>比去年同月</th><th>近 3 個月平均</th><th>今年累計比去年</th><th style="text-align:left">狀態</th><th style="text-align:left">異常</th></tr></thead><tbody></tbody></table></div>
+  </section>
+
+  <section class="card" id="st-card">
+    <div class="card-head"><h2>門市明細：<span id="st-title"></span></h2><div style="display:flex;gap:8px;align-items:center"><label class="inl muted small" style="display:flex;gap:8px;align-items:center">切換店家 <select id="st-pick"></select></label><button type="button" class="btn sm" id="st-toggle" aria-expanded="false" aria-controls="st-body">展開</button></div></div>
+    <p class="muted small" id="st-hint">點上面任何店名，或選店家後按「展開」。</p>
+    <div id="st-body" hidden>
+    <p class="muted small" id="st-lead"></p>
+    <div class="kpis" id="st-kpis" style="margin-top:12px"></div>
+    <div style="margin-top:12px"><h2>每月叫貨金額</h2><p class="muted small">黃色：已扣囤貨。紅色：負數。</p><div class="fig sm" id="st-amt"></div></div>
+    <div class="grid2" style="margin-top:12px">
+      <div><h2>異常</h2><div id="st-alerts"></div></div>
+      <div><h2>向外部廠商叫貨（9–11 月累計）</h2><div id="st-vendor"></div><p class="muted small"><a href="#" data-go="vendor">看外部廠商分頁 →</a></p></div>
+    </div>
+    </div>
+  </section>
+
+  <section class="card" id="pc-card">
+    <div class="card-head"><h2>期間比較</h2><div class="seg mini" id="pc-metric"><button type="button" class="btn" aria-pressed="true">咖啡豆包數</button><button type="button" class="btn" aria-pressed="false" title="需全品項銷貨單明細">叫貨金額</button></div></div>
+    <p class="muted small">例如每年過年前後的叫貨。示範資料是簡報第 11–12 頁的過年咖啡豆叫貨包數；叫貨金額要等全品項銷貨單明細（有日期）才能比。自己選要比的期間，可以加很多段。節日每年日期不同，選「依節日對齊」就會依每年的節日日期自動算出區間。</p>
+    <div class="seg" style="margin-top:8px">
+      <span class="muted small" style="align-self:center">快捷：</span>
+      <button type="button" class="btn sm">本月 vs 上月</button><button type="button" class="btn sm">近 4 週 vs 前 4 週</button><button type="button" class="btn sm">去年同期</button><button type="button" class="btn sm" aria-pressed="true">近兩年過年</button><button type="button" class="btn sm">近三年過年</button>
+    </div>
+    <div class="filters" style="margin-top:10px">
+      <label>對齊方式<select><option>依節日對齊</option><option>依日期</option></select></label>
+      <label>節日<select><option>春節</option><option>端午</option><option>中秋</option></select></label>
+      <label>範圍<select><option>前 2 週</option><option>前 1 週</option><option>前 3 週</option><option>前 4 週</option></select></label>
+      <label>到<select><option>後 1 週</option><option>後 0 週</option><option>後 2 週</option></select></label>
+      <label>呈現<select><option>每週</option><option>每天</option></select></label>
+      <label>換算<select><option>合計</option><option>週均</option><option>日均（依營業天數）</option></select></label>
+    </div>
+    <div class="pc-periods" id="pc-periods"></div>
+    <div class="grid2" style="margin-top:12px">
+      <div><h2>各期間合計</h2><div class="scroll"><table class="tbl" id="pc-sum"></table></div>
+        <div class="pc-est" id="pc-est"></div></div>
+      <div><h2>依週次疊圖</h2><div class="legend" id="pc-legend"></div><div class="fig sm" id="pc-chart"></div></div>
+    </div>
+    <div class="card-head" style="margin-top:14px"><h2>各店比較 <span class="muted small" id="pc-lead"></span></h2><div class="seg mini" id="pc-filter"><button type="button" class="btn" data-pf="all" aria-pressed="true">全部</button><button type="button" class="btn" data-pf="down" aria-pressed="false">只看減少</button><button type="button" class="btn" data-pf="up" aria-pressed="false">只看增加</button><button type="button" class="btn sm" id="pc-toggle" aria-expanded="false" aria-controls="pc-body" style="margin-left:8px">展開</button></div></div>
+    <div id="pc-body" hidden>
+    <p class="muted small">依減少最多排序。增減長條：往左紅色是減少，往右綠色是增加。今年完全沒叫的店放最後。「每週」小柱子：灰色 2025、橘色 2026，滑鼠移上去看包數。點店名看門市明細。</p>
+    <div class="scroll"><table class="tbl" id="pc-tbl"></table></div>
+    </div>
+  </section>
+
+
+</section>
+
+<!-- ===== 外部廠商（新增分頁） ===== -->
+<section class="view" data-view="vendor" hidden>
+  <div class="headline">
+    <h1>外部廠商</h1>
+    <p class="lead" id="vo-lead"></p>
+    <p class="muted small">資料涵蓋：廠商 A、廠商 B、廠商 C 2026-09 ~ 2026-11；廠商 D 2026-10 ~ 2026-11。四家各自獨立統計，不跨廠合併品項。</p>
+  </div>
+  <div class="filters">
+    <label>期間<select><option>2026 年 9–11 月</option><option>2026 年 11 月</option></select></label>
+    <label>廠商<select><option>全部廠商</option><option>廠商 A</option><option>廠商 B</option><option>廠商 C</option><option>廠商 D</option></select></label>
+    <label>店家類別<select><option>全部類別</option><option>A 系列門市</option><option>B 系列門市</option><option>LAOO 直營</option></select></label>
+    <button type="button" class="btn">重設</button>
+  </div>
+
+  <section class="card">
+      <h2>每月向各廠商叫貨金額</h2>
+      <p class="muted small">每月四家各一根，柱上數字單位為萬元；最上面是當月四家合計和占總部叫貨的比例。廠商 D 9 月沒有資料。</p>
+      <div class="legend" id="vo-legend"></div>
+      <div class="fig sc" id="vo-chart"></div>
+  </section>
+
+  <section class="card">
+    <h2>各廠商品項排行</h2>
+    <p class="muted small">9–11 月累計含稅金額，各家前 10 名。點廠商名看廠商明細。</p>
+    <div class="vgrid" id="vo-items"></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>廠商明細</h2><div class="seg mini" id="vd-seg"></div></div>
+    <p class="muted small" id="vd-note"></p>
+    <div class="kpis" id="vd-kpis" style="margin-top:12px"></div>
+    <div class="grid3" style="margin-top:12px">
+      <div><h2>每月</h2><div class="scroll"><table class="tbl" id="vd-month"><thead><tr><th>月份</th><th>品項數</th><th>店數</th><th>數量</th><th>含稅金額</th></tr></thead><tbody></tbody></table></div></div>
+      <div><h2>主力品項</h2><div class="scroll"><table class="tbl" id="vd-items"><thead><tr><th>#</th><th>品項</th><th>數量</th><th>含稅金額</th></tr></thead><tbody></tbody></table></div></div>
+      <div><h2>各店</h2><div class="scroll"><table class="tbl" id="vd-stores"><thead><tr><th>#</th><th>門市</th><th>數量</th><th>含稅金額</th></tr></thead><tbody></tbody></table></div></div>
+    </div>
+  </section>
+</section>
+
+<!-- ===== 輸入資料 ===== -->
+<section class="view" data-view="entry" hidden>
+  <h1>輸入資料</h1>
+  <div class="modes three" role="group" aria-label="資料類型" id="en-types">
+    <button type="button" class="mode" data-t="bean" aria-pressed="false"><b>☕ 咖啡豆銷量</b><span>系統原始檔或範本</span></button>
+    <button type="button" class="mode" data-t="amt" aria-pressed="true"><b>$ 叫貨</b><span>銷貨單明細或叫貨金額範本</span></button>
+    <button type="button" class="mode" data-t="vendor" aria-pressed="false"><b>⇄ 外部廠商叫貨</b><span>廠商 A、廠商 B、廠商 C、廠商 D</span></button>
+  </div>
+  <div class="modes" role="group" aria-label="輸入方式">
+    <button type="button" class="mode" id="en-hand" aria-pressed="false"><b>✎ 手動輸入</b><span>一家一家新增，填一個月的資料</span></button>
+    <button type="button" class="mode" id="en-file" aria-pressed="true"><b>⇪ 上傳檔案</b><span>系統原始檔或 Excel 範本</span></button>
+  </div>
+  <p class="muted small" id="en-desc"></p>
+  <label class="drop">
+    <strong>選擇檔案或拖曳到這裡</strong>
+    <span class="muted small">系統原始檔 .xlsx、範本 .xlsx 或 .csv</span>
+  </label>
+  <div class="pv">
+    <div class="box w"><b>提醒</b><ul class="issues"><li>「門市 22」對不到現有店家：請選它是哪一家，或新增並填編號</li><li>門市 33 6 月叫貨金額為負數（-46,044 元），已照數字計入</li></ul></div>
+    <div class="box ok"><b>將寫入</b><ul class="issues"><li>新增 2026 年 11 月叫貨資料：35 家店，合計 1,448,955 元</li></ul>
+      <div class="actions" style="margin-top:10px"><button type="button" class="btn pri">確認寫入</button><button type="button" class="btn">取消</button></div></div>
+  </div>
+</section>
+
+<section class="view center" data-view="sales" hidden>
+  <h1>銷售儀表板</h1>
+  <p class="muted">現有的咖啡豆銷售儀表板，畫面不變。</p>
+</section>
+<section class="view center" data-view="keep" hidden>
+  <h1>現有畫面，不變</h1>
+</section>
+
+</main>
+
+<script>
+const D = {"order": ["門市 01", "門市 02", "門市 03", "門市 04", "門市 05", "門市 06", "門市 07", "門市 08", "門市 09", "門市 10", "門市 11", "門市 12", "門市 13", "門市 14", "門市 15", "門市 16", "門市 17", "門市 18", "門市 19", "門市 20", "門市 21", "門市 22", "門市 23", "門市 24", "門市 25", "門市 26", "門市 38", "門市 28", "門市 29", "門市 30", "門市 31", "門市 32", "門市 33", "門市 34", "門市 35"], "stores": {"門市 01": {"name": "門市 01", "amt26": [80454, 84687, 88788, 81603, 75360, 105664, 67534, 97131, 92412, 80147, 94694], "ded": [], "amt25tot": 883974, "amt25nov": 60771, "code": "", "bean26": [14, 17, 18, 16, 15, 21, 13, 17, 14, 14, 18], "bean25nov": 12, "bean26oct": 14, "beannote": ""}, "門市 02": {"name": "門市 02", "amt26": [88974, 62522, 108166, 76132, 70367, 90698, 69009, 84270, 75718, 72119, 92748], "ded": [], "amt25tot": 1015850, "amt25nov": 76803, "code": "", "bean26": [20, 15, 28, 20, 17, 23, 14, 20, 17, 16, 20], "bean25nov": 19, "bean26oct": 16, "beannote": ""}, "門市 03": {"name": "門市 03", "amt26": [65521, 81166, 99158, 45977, 75274, 264339, 41911, 39711, 23182, 27705, 43214], "ded": [6], "amt25tot": 811826, "amt25nov": 65213, "code": "", "bean26": [14, 15, 22, 13, 16, 176, 14, 18, 14, 14, 20], "bean25nov": 15, "bean26oct": 14, "beannote": ""}, "門市 04": {"name": "門市 04", "amt26": [75448, 59504, 76409, 68896, 55837, 71205, 72044, 72866, 52929, 59972, 75922], "ded": [], "amt25tot": 720473, "amt25nov": 54616, "code": "", "bean26": [14, 9, 15, 12, 11, 14, 12, 13, 9, 9, 14], "bean25nov": 11, "bean26oct": 9, "beannote": ""}, "門市 05": {"name": "門市 05", "amt26": [66831, 53550, 61766, 69952, 66449, 109133, 40884, 60818, 51178, 67993, 74241], "ded": [], "amt25tot": 738395, "amt25nov": 57152, "code": "", "bean26": [10, 9, 12, 10, 11, 22, 9, 10, 8, 8, 10], "bean25nov": 11, "bean26oct": 8, "beannote": ""}, "門市 06": {"name": "門市 06", "amt26": [37657, 35445, 65394, 39778, 46351, 74570, 51853, 61590, 55054, 54197, 91355], "ded": [], "amt25tot": 525557, "amt25nov": 33627, "code": "", "bean26": [8, 5, 13, 8, 9, 12, 10, 12, 9, 9, 11], "bean25nov": 6, "bean26oct": 9, "beannote": ""}, "門市 07": {"name": "門市 07", "amt26": [57892, 47475, 63363, 53846, 44446, 109820, 28091, 23713, 49800, 48219, 61486], "ded": [], "amt25tot": 598252, "amt25nov": 50556, "code": "", "bean26": [12, 9, 14, 11, 11, 33, 10, 12, 10, 9, 12], "bean25nov": 12, "bean26oct": 9, "beannote": ""}, "門市 08": {"name": "門市 08", "amt26": [50180, 61014, 60117, 44492, 45766, 182214, 42297, 18069, 22344, 10695, 47459], "ded": [], "amt25tot": 596921, "amt25nov": 58246, "code": "", "bean26": [14, 14, 14, 11, 10, 59, 8, 12, 8, 12, 12], "bean25nov": 16, "bean26oct": 12, "beannote": ""}, "門市 09": {"name": "門市 09", "amt26": [52630, 49659, 64616, 49742, 52414, 215086, 47310, 21447, -3850, 8632, 12806], "ded": [], "amt25tot": 498034, "amt25nov": 47405, "code": "", "bean26": [15, 14, 19, 16, 15, 79, 10, 24, 8, 8, 16], "bean25nov": 14, "bean26oct": 8, "beannote": ""}, "門市 10": {"name": "門市 10", "amt26": [48765, 31726, 52932, 43956, 41015, 88048, 26251, 26863, 39165, 40577, 63029], "ded": [], "amt25tot": 92533, "amt25nov": 40119, "note": "更換業主", "code": "", "bean26": [10, 6, 11, 9, 9, 28, 8, 10, 8, 8, 12], "bean25nov": 8, "bean26oct": 8, "beannote": ""}, "門市 11": {"name": "門市 11", "amt26": [57864, 50066, 65570, 23442, 28953, 132299, 30906, 23464, 17796, 34587, 25671], "ded": [6], "amt25tot": 482191, "amt25nov": 29317, "code": "", "bean26": [12, 9, 12, 3, 6, 109, 6, 9, 6, 6, 9], "bean25nov": 6, "bean26oct": 6, "beannote": ""}, "門市 12": {"name": "門市 12", "amt26": [43510, 47544, 47356, 36896, 29725, 43538, 38998, 43724, 59814, 41703, 48621], "ded": [], "amt25tot": 419861, "amt25nov": 24246, "code": "", "bean26": [7, 6, 7, 6, 6, 8, 6, 7, 6, 5, 7], "bean25nov": 5, "bean26oct": 5, "beannote": ""}, "門市 13": {"name": "門市 13", "amt26": [34308, 47451, 32216, 43168, 43102, 154807, 12678, 22053, 25469, 30999, 29969], "ded": [6], "amt25tot": 366481, "amt25nov": 32582, "code": "", "bean26": [6, 8, 6, 6, 8, 50, 4, 8, 6, 6, 10], "bean25nov": 6, "bean26oct": 6, "beannote": ""}, "門市 14": {"name": "門市 14", "amt26": [34130, 48504, 33349, 41234, 40963, 45478, 31034, 43957, 44164, 39242, 51755], "ded": [], "amt25tot": 420820, "amt25nov": 33569, "code": "", "bean26": [8, 12, 8, 11, 11, 11, 8, 10, 11, 9, 12], "bean25nov": 9, "bean26oct": 9, "beannote": ""}, "門市 15": {"name": "門市 15", "amt26": [0, 0, 74766, 26942, 39159, 58438, 39421, 49154, 35961, 43411, 45598], "ded": [], "amt25tot": 0, "amt25nov": 0, "code": "", "bean26": [null, null, 14, 2, 8, 13, 5, 9, 6, 5, 8], "bean25nov": null, "bean26oct": 5, "note": "今年開業", "beannote": "今年開業"}, "門市 16": {"name": "門市 16", "amt26": [32192, 50724, 43457, 32524, 25855, 36757, 27512, 32548, 36516, 31901, 40985], "ded": [], "amt25tot": 465657, "amt25nov": 36249, "code": "", "bean26": [8, 8, 11, 8, 7, 9, 6, 8, 6, 7, 9], "bean25nov": 10, "bean26oct": 7, "beannote": ""}, "門市 17": {"name": "門市 17", "amt26": [39334, 33352, 41025, 35273, 35225, 96641, 19815, 25224, 18194, 24028, 15646], "ded": [], "amt25tot": 345652, "amt25nov": 27268, "note": "因事故歇業", "code": "", "bean26": [4, 6, 7, 7, 7, 28, 6, 6, 4, 7, 1], "bean25nov": 5, "bean26oct": 7, "beannote": "11月因員工事故歇業"}, "門市 18": {"name": "門市 18", "amt26": [23958, 38537, 29191, 27485, 32499, 68350, 8420, 26444, 33250, 37574, 44388], "ded": [], "amt25tot": 385124, "amt25nov": 27564, "code": "", "bean26": [8, 13, 10, 9, 11, 25, 6, 12, 11, 12, 14], "bean25nov": 10, "bean26oct": 12, "beannote": ""}, "門市 19": {"name": "門市 19", "amt26": [36822, 27842, 34479, 21551, 30942, 39148, 27195, 35686, 35694, 42905, 35848], "ded": [], "amt25tot": 350908, "amt25nov": 30448, "code": "", "bean26": [8, 6, 9, 6, 7, 9, 7, 8, 7, 6, 8], "bean25nov": 8, "bean26oct": 6, "beannote": ""}, "門市 20": {"name": "門市 20", "amt26": [30992, 31250, 41467, 23771, 32133, 42594, 28975, 31264, 36449, 30523, 37528], "ded": [], "amt25tot": 343595, "amt25nov": 28938, "code": "", "bean26": [6, 6, 10, 5, 7, 8, 7, 7, 6, 6, 8], "bean25nov": 7, "bean26oct": 6, "beannote": ""}, "門市 21": {"name": "門市 21", "amt26": [31618, 34838, 33445, 22319, 28046, 98557, 19214, 23755, 11790, 15667, 22763], "ded": [6], "amt25tot": 397289, "amt25nov": 24680, "code": "", "bean26": [5, 8, 6, 4, 6, 36, 4, 7, 7, 4, 6], "bean25nov": 5, "bean26oct": 4, "beannote": ""}, "門市 22": {"name": "門市 22", "amt26": [35561, 22095, 45239, 25203, 26589, 30938, 91512, 18102, 12429, 12126, 20501], "ded": [], "amt25tot": 252781, "amt25nov": 21941, "code": "", "bean26": [null, null, null, null, null, null, null, null, null, null, null], "bean25nov": null, "bean26oct": null, "beannote": ""}, "門市 23": {"name": "門市 23", "amt26": [0, 0, 0, 53701, 51464, 47132, 23589, 38018, 30071, 35325, 50734], "ded": [], "amt25tot": 0, "amt25nov": 0, "code": "", "bean26": [null, null, null, 12, 10, 10, 6, 8, 8, 7, 9], "bean25nov": null, "bean26oct": 7, "note": "今年開業", "beannote": "今年開業"}, "門市 24": {"name": "門市 24", "amt26": [31772, 22012, 34570, 24490, 16936, 62288, 33233, 9400, 15473, 21841, 29321], "ded": [], "amt25tot": 274012, "amt25nov": 24738, "code": "", "bean26": [8, 5, 7, 7, 4, 18, 8, 5, 3, 6, 6], "bean25nov": 7, "bean26oct": 6, "beannote": ""}, "門市 25": {"name": "門市 25", "amt26": [31199, 34662, 29955, 22605, 21825, 24002, 14226, 18393, 28780, 25598, 27788], "ded": [], "amt25tot": 259407, "amt25nov": 24926, "code": "", "bean26": [7, 9, 8, 5, 5, 6, 3, 5, 6, 6, 6], "bean25nov": 6, "bean26oct": 6, "beannote": ""}, "門市 26": {"name": "門市 26", "amt26": [14137, 32460, 23448, 22489, 20328, 83733, 7449, 9354, 16459, 5154, 14641], "ded": [6], "amt25tot": 228829, "amt25nov": 21725, "code": "", "bean26": [2, 7, 5, 4, 4, 39, 3, 5, 4, 6, 5], "bean25nov": 4, "bean26oct": 6, "beannote": ""}, "門市 38": {"name": "門市 38", "amt26": [34723, 18476, 29605, 22440, 17492, 40008, 22306, 10827, 17421, 18480, 16787], "ded": [], "amt25tot": 200586, "amt25nov": 17725, "code": "", "bean26": [5, 1, 3, 3, 2, 8, 1, 3, 2, 2, 3], "bean25nov": 2, "bean26oct": 2, "beannote": ""}, "門市 28": {"name": "門市 28", "amt26": [25936, 14733, 16642, 32929, 16331, 26373, 15331, 12400, 8545, 39014, 33625], "ded": [], "amt25tot": 247391, "amt25nov": 27412, "code": "", "bean26": [6, 3, 4, 8, 4, 7, 5, 4, 4, 7, 6], "bean25nov": 6, "bean26oct": 7, "beannote": ""}, "門市 29": {"name": "門市 29", "amt26": [17131, 17438, 24792, 13114, 9792, 53776, 15629, 9450, 11139, 12927, 13612], "ded": [6], "amt25tot": 190917, "amt25nov": 10537, "code": "", "bean26": [3, 3, 4, 2, 2, 34, 3, 3, 3, 2, 2], "bean25nov": 2, "bean26oct": 2, "beannote": ""}, "門市 30": {"name": "門市 30", "amt26": [21738, 7113, 7821, 14566, 12334, 67894, 4295, 10350, 4453, 10682, 1660], "ded": [], "amt25tot": 193377, "amt25nov": 14791, "code": "", "bean26": [4, 2, 2, 2, 2, 24, 1, 4, 2, 2, null], "bean25nov": 4, "bean26oct": 2, "note": "11月沒有叫貨", "beannote": "11月沒有叫貨"}, "門市 31": {"name": "門市 31", "amt26": [14666, 9518, 16388, 10773, 19030, 13234, 14654, 11164, 12458, 16044, 8375], "ded": [], "amt25tot": 139184, "amt25nov": 9794, "code": "", "bean26": [2, 2, 2, 2, 3, 2, 1, 2, 2, 2, 1], "bean25nov": 2, "bean26oct": 2, "beannote": ""}, "門市 32": {"name": "門市 32", "amt26": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 145092], "ded": [], "amt25tot": 0, "amt25nov": 0, "code": "", "bean26": [null, null, null, null, null, null, null, null, null, null, 9], "bean25nov": null, "bean26oct": null, "note": "今年開業", "beannote": "今年開業"}, "門市 33": {"name": "門市 33", "amt26": [6100, 18352, 29918, 11066, 10126, -38217, 10765, 8607, 8669, 12598, 8800], "ded": [6], "amt25tot": 116097, "amt25nov": 15857, "code": "", "bean26": [1, 2, 3, 1, 2, 2, 2, 2, 2, 3, null], "bean25nov": 3, "bean26oct": 3, "note": "11月沒有叫貨", "beannote": "11月沒有叫貨"}, "門市 34": {"name": "門市 34", "amt26": [4150, 0, 17501, 4150, 4150, 4150, 19036, 0, 4150, 4150, 21464], "ded": [], "amt25tot": 54722, "amt25nov": 10458, "code": "", "bean26": [null, null, 5, null, null, null, 5, null, null, null, 5], "bean25nov": 3, "bean26oct": null, "beannote": ""}, "門市 35": {"name": "門市 35", "amt26": [12027, 0, 5354, 6391, 830, 10275, 5503, 5644, 830, 5951, 830], "ded": [], "amt25tot": 49788, "amt25nov": 0, "code": "", "bean26": [2, null, 1, 2, null, 2, 1, null, null, 1, null], "bean25nov": null, "bean26oct": 1, "note": "11月沒有叫貨", "beannote": "11月沒有叫貨"}}};
+
+/* ---- 外部廠商（摘自 1209 經營會議簡報） ---- */
+const V = {
+  '廠商 A': {qty:418, amt:57592, stores:15, items:50, note:'（示範資料）',
+    month:[['9月',29,9,85,2333],['10月',17,9,70,9667],['11月',42,10,263,45592]],
+    top:[['紅酒燉牛肉',62,4648],['法式松露奶油燉雞',61,4565],['泰式綠咖哩雞',61,4108],['義式香料燉牛肚',45,4079],['黑糖味粉圓',19,3690],['安尼斯寬扁麵(5mm)',12,374],['紐奧良三節雞翅',11,4183],['安尼斯義大利小筆尖麵',11,359],['瀨戶內檸檬蒙布朗',9,1335],['橘丁核桃布朗尼(9切)',8,2928]],
+    st:[['門市 32',140,null],['門市 11',87,null],['門市 06',80,null],['總公司',58,null],['門市 05',12,null],['門市 01',10,null],['門市 15',9,null],['門市 13',8,null],['門市 21',6,null],['門市 10',2,null],['門市 33',2,null],['門市 24',1,null],['門市 02',1,null],['門市 16',1,null],['門市 18',1,null]]},
+  '廠商 B': {qty:93, amt:32606, stores:12, items:36, note:'（示範資料）',
+    month:[['9月',2,2,2,998],['10月',9,7,14,9258],['11月',34,8,77,22349]],
+    top:[['理奇奶蓋',7,11852],['Ristoris油漬半乾番茄',7,2684],['台糖蔗糖液',3,2316],['理奇打好鮮奶油',12,1793],['起司塊.帕米桑',2,1534],['酪梨塊.袋裝(冷凍)',2,1079],['德國酸奶',4,996],['酪梨醬',4,996],['安佳牌有鹽奶油',3,627],['LaCostena莎莎醬',4,611]],
+    st:[['門市 32',48,12935],['門市 06',26,7977],['門市 01',5,2698],['門市 15',2,1824],['門市 31',1,1693],['門市 28',1,1693],['門市 25',1,1693],['門市 08',1,772],['門市 05',3,613],['門市 13',3,508],['門市 04',1,133],['門市 10',1,66]]},
+  '廠商 C': {qty:440, amt:48696, stores:11, items:8, note:'（示範資料）',
+    month:[['9月',8,4,100,11305],['10月',7,6,160,17600],['11月',7,5,180,19791]],
+    top:[['柳丁汁',123,12761],['芭樂原汁',80,7968],['檸檬原汁',62,7462],['鳳梨原汁',53,5939],['蘋果濁汁',47,5461],['百香果原汁',25,3735],['柳丁原汁',28,2905],['金桔原汁',22,2465]],
+    st:[['門市 06',120,13164],['門市 05',60,6503],['門市 32',40,4440],['門市 33',40,4440],['門市 15',40,4411],['門市 13',40,4283],['門市 24',20,2424],['門市 14',20,2341],['門市 29',20,2320],['門市 28',20,2266],['門市 19',20,2104]]},
+  '廠商 D': {qty:354, amt:27102, stores:4, items:9, note:'（示範資料）',
+    month:[['10月',7,3,149,10072],['11月',8,3,205,17030]],
+    top:[['拿坡里披薩',36,5349],['瑪格麗特披薩',85,5150],['菠菜煙燻鮭魚披薩',56,3904],['松露菌菇披薩',55,3606],['培根菠菜披薩',51,2878],['香辣炒年糕披薩',51,2878],['肉醬',11,1433],['炒菇',3,1120],['牛腹肉醬',6,782]],
+    st:[['門市 32',107,10490],['門市 06',93,6993],['門市 11',102,6400],['門市 19',52,3219]]}
+};
+
+/* ---- 異常規則 ---- */
+const RULES = [
+  ['金額驟變','當月叫貨金額和自己近 3 個月平均相差 ±30% 以上（±60% 為高）','p1'],
+  ['比去年同月','和去年同月相差 ±30% 以上（減少 50% 以上為高）','p1'],
+  ['幾乎沒叫貨／負數','當月叫貨金額低於 5,000 元，或出現負數（退貨、沖銷）','p1'],
+  ['疑似囤貨未扣除','某月叫貨金額超過自己其他月份中位數的 2 倍，且沒有登記囤貨扣除','p1'],
+  ['品項異常','常叫的品項停叫、出現新品項、單一品項數量是平常的 3 倍以上','p2'],
+  ['單據異常','大額退貨、單筆金額特別大的單','p2'],
+];
+const PH = {p1:'<span class="ph p1">第一階段</span>',p2:'<span class="ph p2">需逐筆明細</span>',p3:'<span class="ph p3">第三階段</span>'};
+
+/* ---- 小工具 ---- */
+const $ = s => document.querySelector(s);
+const fmt = n => n==null ? '—' : Math.round(n).toLocaleString('en-US');
+const wan = n => (n/10000).toFixed(1) + ' 萬';
+const pct = (a,b) => (b ? (a-b)/b : null);
+const pctS = p => p==null ? '—' : (p>0?'+':'') + (p*100).toFixed(1) + '%';
+const cls = p => p==null ? '' : (p>0 ? 'good' : p<0 ? 'bad' : '');
+const S = D.order.map(n => D.stores[n]);
+const avg = a => { const v=a.filter(x=>x!=null); return v.length? v.reduce((s,x)=>s+x,0)/v.length : null; };
+const median = a => { const v=a.filter(x=>x!=null&&x>0).sort((x,y)=>x-y); return v.length? v[Math.floor(v.length/2)] : 0; };
+const KNOWN = /開業|更換業主|事故|歇業/;
+/* 店家狀態：叫貨報表的備註，或豆子報表標的「今年開業」 */
+const statusOf = s => (s.note && KNOWN.test(s.note)) ? s.note : /開業/.test(s.beannote||'') ? '今年開業' : '營業中';
+
+/* ---- 套規則算異常（只用第一階段資料，以 2026 年 11 月為當月） ---- */
+/* 簡化版標準：只用一條主規則判斷「需要注意」，其他只當提醒
+   需要注意：比基準（預設去年同月；沒有去年資料用近 3 個月平均）減少 30% 以上，且少 1 萬元以上；或當月叫貨低於 5,000 元
+   大幅增加：比基準增加 30% 以上，且多 1 萬元以上（只標示，不算需要注意）
+   資料提醒：負數、疑似囤貨未扣除（請確認資料，不算需要注意） */
+const TH = {pct:.30, amt:10000, low:5000};
+function alertsOf(s){
+  const a=[], cur=s.amt26[10];
+  const st = statusOf(s), known = st==='營業中' ? '' : st;
+  const push=(lv,rule,txt)=>a.push({lv,rule,txt,known});
+  const avg3=avg(s.amt26.slice(7,10).filter(x=>x>0));
+  const [base,bn] = s.amt25nov>0 ? [s.amt25nov,'去年 11 月'] : avg3 ? [avg3,'近 3 個月平均'] : [0,''];
+  if (cur<TH.low && s.amt26.slice(0,10).some(x=>x>0)) push('hi','幾乎沒叫貨',`11 月只叫 ${fmt(cur)} 元`);
+  else if (base){ const d=cur-base, p=d/base;
+    if (p<=-TH.pct && -d>=TH.amt) push('hi','叫貨減少',`${bn} ${fmt(base)} 元 → 11 月 ${fmt(cur)} 元（${pctS(p)}，少 ${fmt(-d)} 元）`);
+    if (p>=TH.pct && d>=TH.amt) push('up','大幅增加',`${bn} ${fmt(base)} 元 → 11 月 ${fmt(cur)} 元（${pctS(p)}，多 ${fmt(d)} 元）`); }
+  s.amt26.forEach((x,i)=>{ if (x<0) push('info','負數',`${i+1} 月叫貨金額為負數 ${fmt(x)} 元，請確認是退貨或沖銷`); });
+  const md=median(s.amt26.filter((_,i)=>i!==5));
+  if (md && s.amt26[5] > md*2 && !s.ded.includes(6)) push('info','囤貨未扣除？',`6 月 ${fmt(s.amt26[5])} 元，是其他月份的 ${(s.amt26[5]/md).toFixed(1)} 倍，沒有登記囤貨扣除`);
+  return a;
+}
+S.forEach(s=>s.alerts=alertsOf(s));
+const LV = {hi:['需要注意','hi'],up:['大幅增加','up'],info:['資料提醒','info']};
+const tagHtml = al => al.filter(x=>!x.known).map(x=>`<span class="tag ${LV[x.lv][1]}" title="${x.txt}">${x.rule}</span>`).join('');
+/* 需要注意：有「叫貨減少」或「幾乎沒叫貨」（不含已知原因） */
+const isFlag = s => s.alerts.some(x=>!x.known && x.lv==='hi');
+
+/* ---- SVG 小圖 ---- */
+function lineChart(el, series, opt={}){
+  const W=640,H=300,L=52,R=16,T=16,B=30, vals=series.flat().filter(x=>x!=null);
+  const max=Math.max(...vals)*1.08, min=Math.min(0,...vals);
+  const x=i=>L+i*(W-L-R)/11, y=v=>T+(H-T-B)*(1-(v-min)/(max-min));
+  let g='';
+  for (let k=0;k<=4;k++){ const v=min+(max-min)*k/4; g+=`<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/><text x="${L-8}" y="${y(v)+4}" text-anchor="end">${opt.fmt?opt.fmt(v):Math.round(v)}</text>`; }
+  for (let i=0;i<12;i++) g+=`<text x="${x(i)}" y="${H-8}" text-anchor="middle">${i+1}月</text>`;
+  if (opt.mark!=null) g+=`<rect x="${x(opt.mark)-14}" y="${T}" width="28" height="${H-T-B}" fill="color-mix(in srgb,var(--warn) 14%,transparent)"/><text x="${x(opt.mark)}" y="${T+12}" text-anchor="middle">囤貨</text>`;
+  if (opt.prev) g+=`<circle cx="${x(opt.prev[0])}" cy="${y(opt.prev[1])}" r="5" fill="var(--prev)"><title>2025 年 11 月：${fmt(opt.prev[1])}</title></circle>`;
+  const pts=series[0].map((v,i)=>v==null?null:[x(i),y(v)]).filter(Boolean);
+  g+=`<polyline fill="none" stroke="var(--cur)" stroke-width="2.5" points="${pts.map(p=>p.join(',')).join(' ')}"/>`;
+  pts.forEach((p,i)=>g+=`<circle cx="${p[0]}" cy="${p[1]}" r="4" fill="var(--cur)"><title>${i+1} 月：${fmt(series[0][i])}</title></circle>`);
+  const lp=pts[pts.length-1]; g+=`<text x="${lp[0]}" y="${lp[1]-10}" text-anchor="middle" style="fill:var(--cur);font-weight:700">${opt.fmt?opt.fmt(series[0][pts.length-1]):''}</text>`;
+  el.innerHTML=`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${g}</svg>`;
+}
+function barChart(el, vals, opt={}){
+  const W=640,H=220,L=48,R=10,T=14,B=28, v=vals.map(x=>x??0);
+  const max=Math.max(1,...v)*1.12, min=Math.min(0,...v);
+  const bw=(W-L-R)/11, y=t=>T+(H-T-B)*(1-(t-min)/(max-min));
+  let g=`<line x1="${L}" x2="${W-R}" y1="${y(0)}" y2="${y(0)}" stroke="var(--line)"/>`;
+  for (let k=0;k<=3;k++){ const t=min+(max-min)*k/3; g+=`<text x="${L-6}" y="${y(t)+4}" text-anchor="end">${opt.fmt?opt.fmt(t):Math.round(t)}</text>`; }
+  vals.forEach((t,i)=>{
+    const cx=L+i*bw+bw*.18, w=bw*.64;
+    if (t==null){ g+=`<text x="${cx+w/2}" y="${y(0)-4}" text-anchor="middle">–</text>`; }
+    else { const top=Math.min(y(t),y(0)), h=Math.abs(y(t)-y(0)); const col=t<0?'var(--bad)':(opt.hl&&opt.hl.includes(i+1))?'var(--warn)':(i===10?'var(--cur)':'var(--prev)');
+      g+=`<rect x="${cx}" y="${top}" width="${w}" height="${Math.max(h,1)}" rx="2" fill="${col}"><title>${i+1} 月：${fmt(t)}</title></rect>`; }
+    g+=`<text x="${cx+w/2}" y="${H-8}" text-anchor="middle">${i+1}月</text>`;
+  });
+  el.innerHTML=`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${g}</svg>`;
+}
+
+/* ---- 總覽 ---- */
+function renderOv(){
+  const tot=m=>S.reduce((a,s)=>a+(s.amt26[m]||0),0);
+  const cur=tot(10), prev=tot(9), ly=1060842; // 去年 11 月合計（報表數字，含已歇業店）
+    const flagged=S.filter(isFlag).length;
+  $('#ov-lead').innerHTML=`2026 年 11 月全體門市叫貨 <b>${wan(cur)}</b>元，比去年同月 <b class="${cls(pct(cur,ly))}">${pctS(pct(cur,ly))}</b>。有 <b class="bad">${flagged} 家店</b>需要注意。`;
+  $('#al-lead').textContent=`${flagged} 家需要注意`;
+  $('#ov-kpis').innerHTML=`
+    <div class="card kpi hot"><span class="n">11 月叫貨金額</span><span class="v">${wan(cur)}</span><span class="n">全體 ${S.filter(t=>t.amt26[10]>0).length} 家門市</span></div>
+    <div class="card kpi"><span class="n">比去年同月</span><span class="v ${cls(pct(cur,ly))}">${pctS(pct(cur,ly))}</span><span class="n">去年 11 月 ${wan(ly)}</span></div>
+    <div class="card kpi"><span class="n">比上月</span><span class="v ${cls(pct(cur,prev))}">${pctS(pct(cur,prev))}</span><span class="n">10 月 ${wan(prev)}（10 月 4 週、11 月 5 週）</span></div>
+    <button type="button" class="card kpi hot kbtn" data-of="flag"><span class="n">需要注意的店</span><span class="v bad">${flagged} 家</span><span class="n">比去年同月少 30% 且少 1 萬元以上，或幾乎沒叫貨。點一下在一覽表只看這幾家 ↓</span></button>`;
+  const rs=[...S].sort((a,b)=>b.amt26[10]-a.amt26[10]), mx=Math.max(...rs.map(s=>Math.max(s.amt26[10],s.amt25nov||0)));
+  // 一覽表
+  const smax=Math.max(...rs.map(x=>x.amt26[10]));
+  $('#ov-tbl tbody').innerHTML=rs.map(s=>{const a=s.amt26[10], pm=pct(a,s.amt26[9]), py=s.amt25nov?pct(a,s.amt25nov):null, ytd=s.amt25tot?pct(s.amt26.reduce((x,y)=>x+y,0),s.amt25tot):null;
+    return `<tr class="click${isFlag(s)?' flag':''}" data-store="${s.name}"><td>${s.name}</td><td>${fmt(a)}</td><td style="text-align:left">${sbar(a/cur, smax/cur)}</td><td class="${cls(pm)}">${pctS(pm)}</td><td class="${cls(py)}">${s.amt25nov?pctS(py):'新增'}</td><td>${fmt(avg(s.amt26.slice(7,10).filter(x=>x>0)))}</td><td class="${cls(ytd)}">${s.amt25tot?pctS(ytd):'新增'}</td><td class="st" style="text-align:left">${statusOf(s)}</td><td class="wrapc" style="text-align:left;min-width:12em">${tagHtml(s.alerts)}</td></tr>`}).join('');
+}
+
+
+/* ---- 小走勢線：1–11 月，最後一點標出 ---- */
+function spark(v, o={}){
+  const W=200,H=40,P=4, mx=Math.max(...v,1), mn=Math.min(0,...v), x=i=>P+i*(W-2*P)/(v.length-1), y=t=>H-P-(H-2*P)*(t-mn)/(mx-mn);
+  const pts=v.map((t,i)=>`${x(i)},${y(t)}`).join(' '), L=v.length-1;
+  const ded=(o.ded||[]).map(m=>`<rect x="${x(m-1)-4}" y="0" width="8" height="${H}" fill="color-mix(in srgb,var(--warn) 18%,transparent)"/>`).join('');
+  const ref=o.ref?`<circle cx="${x(L)}" cy="${y(o.ref)}" r="3.5" fill="var(--prev)"><title>去年同月 ${fmt(o.ref)}</title></circle>`:'';
+  return `<svg class="${o.cls||''}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${ded}<polyline fill="none" stroke="var(--prev)" stroke-width="1.5" points="${pts}"/>${ref}<circle cx="${x(L)}" cy="${y(v[L])}" r="3.5" fill="${o.col||'var(--cur)'}"/></svg>`;
+}
+
+
+/* ---- 每月叫貨總額長條圖：標數字、比較線、滑鼠提示 ---- */
+const LY_TOT=11363249, LY_NOV=880499;   // 叫貨報表「與去年同期比較」的 2025 年 1–11 月合計、11 月
+function renderMonthChart(){
+  const v=[...Array(11)].map((_,m)=>S.reduce((a,s)=>a+(s.amt26[m]||0),0)), n=[...Array(11)].map((_,m)=>S.filter(s=>s.amt26[m]>0).length);
+  const avg26=v.reduce((a,b)=>a+b,0)/11, avg25=LY_TOT/11, flagged=S.filter(isFlag).length;
+  const W=900,H=320,L=90,R=10,T=30,B=30, mx=Math.ceil(Math.max(...v)*1.12/500000)*500000, bw=(W-L-R)/11.8, y=t=>T+(H-T-B)*(1-t/mx);
+  let g='';
+  for (let t=0;t<=mx;t+=500000) g+=`<line x1="${L}" x2="${W-R}" y1="${y(t)}" y2="${y(t)}" stroke="var(--grid)"/><text x="${L-8}" y="${y(t)+4}" text-anchor="end">${fmt(t)}</text>`;
+  const lab=[];
+  v.forEach((t,i)=>{ const x0=L+i*bw, sw=i===10?bw*1.8:bw; let x=x0+sw*.18, w=sw*.64;
+    if (i===10){ w=sw*.36; const lx=x0+sw*.1; x=lx+w+4;
+      g+=`<rect x="${lx}" y="${y(LY_NOV)}" width="${w}" height="${y(0)-y(LY_NOV)}" fill="var(--prev)"><title>2025 年 11 月：${fmt(LY_NOV)} 元</title></rect>`;
+      lab.push(`<text x="${lx+w/2}" y="${y(LY_NOV)-8}" text-anchor="middle" style="fill:var(--muted)">${fmt(LY_NOV)}</text>`);
+      g+=`<text x="${lx+w/2}" y="${H-8}" text-anchor="middle">去年11月</text><text x="${x+w/2}" y="${H-8}" text-anchor="middle">11月</text>`; }
+    else g+=`<text x="${x0+sw/2}" y="${H-8}" text-anchor="middle">${i+1}月${i===5?'（含囤貨）':''}</text>`;
+    g+=`<rect class="bar" data-m="${i}" x="${x}" y="${y(t)}" width="${w}" height="${y(0)-y(t)}" fill="${i===10?'var(--cur)':'#8b6240'}"/>`;
+    lab.push(`<text x="${x+w/2}" y="${y(t)-8}" text-anchor="middle" style="fill:var(--ink)">${fmt(t)}</text>`); });
+  g+=`<line x1="${L}" x2="${W-R}" y1="${y(avg26)}" y2="${y(avg26)}" stroke="var(--cur)" stroke-width="2" stroke-dasharray="6 5"/>`;
+  g+=`<line x1="${L}" x2="${W-R}" y1="${y(avg25)}" y2="${y(avg25)}" stroke="var(--muted)" stroke-width="2" stroke-dasharray="6 5"/>`;
+  g+=lab.join('');
+  
+  g+=`<line x1="${L}" x2="${W-R}" y1="${y(0)}" y2="${y(0)}" stroke="var(--muted)"/>`;
+  $('#lg26').textContent=fmt(avg26); $('#lg25').textContent=fmt(avg25); 
+  const el=$('#mo-chart'); el.innerHTML=`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" style="font-size:15px">${g}</svg>`;
+  let tip=document.getElementById('mo-tip'); if(!tip){ tip=document.createElement('div'); tip.id='mo-tip'; tip.className='tip'; tip.hidden=true; document.body.appendChild(tip); }
+  el.onmousemove=e=>{ const r=e.target.closest('rect.bar'); if(!r){ tip.hidden=true; return; } const i=+r.dataset.m, t=v[i];
+    const row=(k,val)=>`<div style="display:flex;justify-content:space-between;gap:16px"><span class="muted">${k}</span><b>${val}</b></div>`;
+    tip.innerHTML=`<b>2026 年 ${i+1} 月</b>${i===5?'（含囤貨）':''}`+row('叫貨金額',fmt(t)+' 元')+row('有叫貨店數',n[i]+' 家')+row('平均每店',fmt(t/n[i])+' 元')
+      +row('比上月', i?`<span class="${cls(pct(t,v[i-1]))}">${pctS(pct(t,v[i-1]))}</span>`:'—')
+      +row('比 2025 月平均',`<span class="${cls(pct(t,avg25))}">${pctS(pct(t,avg25))}</span>`)
+      +(i===10?row('去年同月',fmt(LY_NOV)+' 元')+row('比去年同月',`<span class="${cls(pct(t,LY_NOV))}">${pctS(pct(t,LY_NOV))}</span>`)+row('需要注意的店',flagged+' 家'):'');
+    tip.hidden=false; tip.style.left=Math.min(e.clientX+14, innerWidth-tip.offsetWidth-8)+'px'; tip.style.top=(e.clientY+14)+'px'; };
+  el.onmouseleave=()=>{ tip.hidden=true; };
+}
+
+/* ---- 增減小圖：中間是 0，往右綠色是增加、往左紅色是減少，±100% 以上畫到底 ---- */
+const divCell=(a,b)=>{ if(!(b>0)) return '<td><span class="tag info">新增</span></td>';
+  const p=pct(a,b), w=Math.min(Math.abs(p),1)*50;
+  return `<td class="dv"><span class="dvt"><i class="${p<0?'neg':'pos'}" style="${p<0?`right:50%`:`left:50%`};width:${w}%"></i>${Math.abs(p)>1?`<em class="${p<0?'l':'r'}">›</em>`:''}</span><b class="${cls(p)}">${pctS(p)}</b></td>`; };
+
+/* ---- 占比：橘色長條上直接疊數字，一行 ---- */
+const sbar=(r,mx)=>`<span class="sbar"><i style="width:${r/mx*100}%"></i><b>${(r*100).toFixed(1)}%</b></span>`;
+
+/* ---- 前十大叫貨門市 ---- */
+let t10Mode='m';
+function renderTop10(){
+  document.querySelectorAll('#t10-seg .btn').forEach(b=>b.setAttribute('aria-pressed',b.dataset.t10===t10Mode));
+  const val=s=>t10Mode==='m'?s.amt26[10]:s.amt26.reduce((a,b)=>a+b,0);
+  const tot=S.reduce((a,s)=>a+val(s),0), top=[...S].sort((a,b)=>val(b)-val(a)).slice(0,10), mx=val(top[0]), sum=top.reduce((a,s)=>a+val(s),0);
+  $('#t10-lead').innerHTML=`前十大合計 <b>${fmt(sum)}</b> 元，占全部門市 <b>${(sum/tot*100).toFixed(1)}%</b>。比較欄的小圖：中線是持平，往右綠色是增加、往左紅色是減少，超過 100% 畫到底。點店名看門市明細。`;
+  const cmpH=t10Mode==='m'?'<th>比上月</th><th>比去年同月</th>':'<th>比去年同期</th>';
+  $('#t10-tbl').innerHTML=`<thead><tr><th>#</th><th style="text-align:left">門市</th><th>叫貨金額</th><th style="text-align:left">占比</th>${cmpH}</tr></thead><tbody>`+
+    top.map((s,i)=>{ const a=val(s);
+      const cmp=t10Mode==='m'?divCell(a,s.amt26[9])+divCell(a,s.amt25nov):divCell(a,s.amt25tot);
+      return `<tr class="click" data-store="${s.name}"><td>${i+1}</td><td style="text-align:left;white-space:nowrap">${s.name}</td><td>${fmt(a)}</td><td style="text-align:left">${sbar(a/tot, val(top[0])/tot)}</td>${cmp}</tr>`; }).join('')+'</tbody>';
+}
+
+
+/* ---- 門市 ---- */
+function stOpen(on){ $('#st-body').hidden=!on; $('#st-hint').hidden=on; $('#st-toggle').textContent=on?'收合':'展開'; $('#st-toggle').setAttribute('aria-expanded',on); }
+function renderStore(name){
+  const s=D.stores[name]; $('#st-pick').value=name;
+  const a=s.amt26[10], avg3=avg(s.amt26.slice(7,10).filter(x=>x>0));
+  const totN=S.reduce((x,t)=>x+(t.amt26[10]||0),0), rank=[...S].sort((x,y)=>y.amt26[10]-x.amt26[10]).indexOf(s)+1;
+  $('#st-title').textContent=name;
+  $('#st-lead').innerHTML=`${s.code?`編號 ${s.code}｜`:''}狀態：${statusOf(s)}｜2026 年 1–11 月累計叫貨 <b>${fmt(s.amt26.reduce((x,y)=>x+y,0))}</b> 元${s.amt25tot?`（去年同期 ${fmt(s.amt25tot)} 元，${pctS(pct(s.amt26.reduce((x,y)=>x+y,0),s.amt25tot))}）`:''}`;
+  $('#st-kpis').innerHTML=`
+    <div class="card kpi hot"><span class="n">11 月叫貨金額</span><span class="v">${fmt(a)}</span><span class="n">比去年同月 <b class="${cls(pct(a,s.amt25nov))}">${s.amt25nov?pctS(pct(a,s.amt25nov)):'新增'}</b></span></div>
+    <div class="card kpi"><span class="n">近 3 個月平均</span><span class="v">${fmt(avg3)}</span><span class="n">8–10 月</span></div>
+    <div class="card kpi"><span class="n">比上月</span><span class="v ${cls(pct(a,s.amt26[9]))}">${pctS(pct(a,s.amt26[9]))}</span><span class="n">10 月 ${fmt(s.amt26[9])} 元</span></div>
+    <div class="card kpi"><span class="n">占全部門市</span><span class="v">${(a/totN*100).toFixed(1)}%</span><span class="n">第 ${rank} 名／${S.length} 家${s.amt25nov?`｜去年同月 ${(s.amt25nov/1060842*100).toFixed(1)}%`:''}｜上個月 ${s.amt26[9]>0?(s.amt26[9]/S.reduce((x,t)=>x+(t.amt26[9]||0),0)*100).toFixed(1)+'%':'—'}</span></div>`;
+  barChart($('#st-amt'), s.amt26, {fmt:v=>Math.round(v/1000)+'k', hl:s.ded});
+  const al=s.alerts.filter(x=>!x.known), st0=statusOf(s);
+  $('#st-alerts').innerHTML = st0!=='營業中' ? `<p class="muted">狀態是「${st0}」，不判斷異常。</p>` : al.length ? `<table class="tbl"><thead><tr><th>程度</th><th style="text-align:left">說明</th></tr></thead><tbody>${al.map(x=>`<tr><td><span class="tag ${LV[x.lv][1]}">${LV[x.lv][0]}</span></td><td class="wrapc"><b>${x.rule}</b>：${x.txt}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">沒有異常。</p>';
+  const vr=Object.entries(V).map(([k,v])=>{const r=v.st.find(t=>t[0]===name); return r?`<tr><td>${k}</td><td>${r[1]} 個</td><td>${r[2]==null?'—':fmt(r[2])}</td></tr>`:''}).join('');
+  $('#st-vendor').innerHTML = vr ? `<table class="tbl"><thead><tr><th>廠商</th><th>數量</th><th>含稅金額</th></tr></thead><tbody>${vr}</tbody></table>` : '<p class="muted">9–11 月沒有向這四家廠商叫貨。</p>';
+  // 示意日曆
+}
+
+/* ---- 品項・廠商 ---- */
+function renderVendor(k){
+  const v=V[k];
+  $('#vd-seg').innerHTML=Object.keys(V).map(n=>`<button type="button" class="btn" data-v="${n}" aria-pressed="${n===k}">${n}</button>`).join('');
+  $('#vd-kpis').innerHTML=`<div class="card kpi hot"><span class="n">含稅金額</span><span class="v">${fmt(v.amt)}</span><span class="n">元</span></div><div class="card kpi"><span class="n">叫貨數量</span><span class="v">${v.qty}</span><span class="n">個</span></div><div class="card kpi"><span class="n">叫貨店數</span><span class="v">${v.stores} 家</span><span class="n">不重複</span></div><div class="card kpi"><span class="n">品項數</span><span class="v">${v.items} 項</span><span class="n">不重複</span></div>`;
+  $('#vd-note').textContent=v.note;
+  $('#vd-month tbody').innerHTML=v.month.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td>${r[3]}</td><td>${fmt(r[4])}</td></tr>`).join('');
+  $('#vd-items tbody').innerHTML=v.top.map((r,i)=>`<tr><td>${i+1}</td><td>${r[0]}</td><td>${r[1]}</td><td>${fmt(r[2])}</td></tr>`).join('');
+  $('#vd-stores tbody').innerHTML=v.st.map((r,i)=>`<tr class="${D.stores[r[0]]?'click':''}" data-store="${D.stores[r[0]]?r[0]:''}"><td>${i+1}</td><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]==null?'—':fmt(r[2])}</td></tr>`).join('');
+}
+
+
+
+
+/* ---- 期間比較（示範資料：1209 簡報第 11–12 頁，過年前後三週咖啡豆包數） ---- */
+const CNY = [["門市 01", [4, 12, 9], [4, 7, 6]], ["門市 02", [6, 12, 6], [0, 6, 9]], ["門市 03", [7, 7, 6], [6, 4, 5]], ["門市 08", [4, 11, 0], [14, 0, 0]], ["門市 09", [3, 5, 4], [4, 5, 5]], ["門市 18", [3, 7, 2], [4, 6, 3]], ["門市 14", [5, 10, 0], [3, 8, 1]], ["門市 04", [3, 7, 6], [2, 5, 2]], ["門市 11", [3, 6, 3], [0, 6, 3]], ["門市 07", [4, 4, 3], [6, 0, 3]], ["門市 05", [3, 8, 0], [2, 4, 3]], ["門市 25", [5, 1, 0], [7, 1, 1]], ["門市 16", [3, 7, 4], [2, 4, 2]], ["門市 13", [8, 2, 0], [6, 2, 0]], ["門市 21", [1, 6, 0], [4, 4, 0]], ["門市 26", [1, 0, 0], [3, 1, 3]], ["門市 19", [2, 6, 1], [1, 3, 2]], ["門市 20", [2, 3, 2], [2, 2, 2]], ["門市 17", [2, 3, 0], [0, 4, 2]], ["門市 12", [1, 3, 1], [2, 3, 1]], ["門市 10", [0, 0, 0], [1, 3, 2]], ["門市 06", [2, 8, 0], [2, 3, 0]], ["門市 24", [3, 3, 3], [2, 3, 0]], ["門市 43", [2, 2, 1], [2, 0, 2]], ["門市 28", [4, 0, 3], [2, 0, 1]], ["門市 29", [1, 2, 1], [1, 1, 1]], ["門市 30", [2, 0, 2], [0, 0, 2]], ["門市 31", [0, 1, 1], [0, 1, 1]], ["門市 33", [0, 0, 0], [2, 0, 0]], ["門市 38", [1, 1, 1], [1, 0, 0]], ["門市 45", [0, 1, 1], [0, 1, 0]], ["門市 41", [3, 6, 0], [0, 0, 0]], ["關係企業", [3, 1, 3], [0, 0, 0]], ["門市 40", [3, 0, 3], [0, 0, 0]], ["門市 39", [5, 0, 0], [0, 0, 0]], ["門市 34", [2, 0, 0], [0, 0, 0]]];
+const PC = [
+  {k:'2025 春節', cls:'pc-a', rng:'1/13 – 2/7', wk:['1/13–17','1/20–24','2/3–7'], base:true},
+  {k:'2026 春節', cls:'pc-b', rng:'2/2 – 2/27', wk:['2/2–6','2/9–13','2/23–27']},
+];
+const WK = ['過年前 2 週','過年前 1 週','過年後 1 週'];
+let pcFilter='all';
+function pcOpen(on){ $('#pc-body').hidden=!on; $('#pc-toggle').textContent=on?'收合':'展開'; $('#pc-toggle').setAttribute('aria-expanded',on); }
+function renderPeriod(){
+  const ser=[CNY.map(r=>r[1]), CNY.map(r=>r[2])];
+  const wsum=i=>[0,1,2].map(w=>ser[i].reduce((a,r)=>a+r[w],0));
+  const tot=i=>wsum(i).reduce((a,b)=>a+b,0);
+  $('#pc-periods').innerHTML=PC.map(p=>`<span class="pc-p ${p.cls}"><i></i><b>${p.k}</b><span class="muted">${p.rng}</span>${p.base?'<span class="tag info">基準</span>':'<button type="button" class="btn sm">設為基準</button>'}<button type="button" class="x" title="移除">×</button></span>`).join('')+'<button type="button" class="pc-p add">＋ 新增期間</button>';
+  const b=tot(0);
+  $('#pc-sum').innerHTML=`<thead><tr><th>期間</th>${WK.map(w=>`<th>${w.replace('過年','')}</th>`).join('')}<th>合計</th><th>比基準</th></tr></thead><tbody>`+
+    PC.map((p,i)=>`<tr><td><span class="${p.cls}"><i class="vdot" style="background:var(--pc)"></i></span>${p.k}</td>${wsum(i).map(v=>`<td>${v}</td>`).join('')}<td><b>${tot(i)}</b></td><td>${p.base?'—':`<b class="${cls(pct(tot(i),b))}">${tot(i)-b>0?'+':''}${tot(i)-b} 包（${pctS(pct(tot(i),b))}）</b>`}</td></tr>`).join('')+'</tbody>';
+  const t26=tot(1), lo=Math.round(t26*1.10), hi=Math.round(t26*1.15);
+  $('#pc-est').innerHTML=`<b>2027 春節備貨推估</b>（2/4–2/10 連假；對應 1/18–1/22、1/25–1/29、2/15–2/19）<br>以 <select><option>2026 春節</option><option>2025 春節</option><option>各期平均</option></select> ${t26} 包為底，加安全庫存 <input value="10">% ～ <input value="15">% → <b>約 ${lo}～${hi} 包</b>`;
+  $('#pc-legend').innerHTML=PC.map(p=>`<span class="${p.cls}"><i class="sw" style="background:var(--pc)"></i><b>${p.k}</b></span>`).join('');
+  // 分組長條
+  const W=640,H=200,L=40,R=10,T=18,B=28, all=[...wsum(0),...wsum(1)], max=Math.max(...all)*1.15, cw=(W-L-R)/3, y=t=>T+(H-T-B)*(1-t/max);
+  let g=`<line x1="${L}" x2="${W-R}" y1="${y(0)}" y2="${y(0)}" stroke="var(--line)"/>`;
+  for (let k=0;k<=3;k++){ const t=max*k/3; g+=`<text x="${L-6}" y="${y(t)+4}" text-anchor="end">${Math.round(t)}</text>`; }
+  WK.forEach((w,j)=>{ const x0=L+j*cw+cw*.2, bw=cw*.28;
+    PC.forEach((p,i)=>{ const v=wsum(i)[j], x=x0+i*(bw+4); g+=`<rect class="${p.cls}" x="${x}" y="${y(v)}" width="${bw}" height="${y(0)-y(v)}" rx="2" fill="var(--pc)"><title>${p.k} ${w}（${p.wk[j]}）：${v} 包</title></rect><text x="${x+bw/2}" y="${y(v)-4}" text-anchor="middle">${v}</text>`; });
+    g+=`<text x="${L+j*cw+cw/2}" y="${H-8}" text-anchor="middle">${w}</text>`; });
+  $('#pc-chart').innerHTML=`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${g}</svg>`;
+  // 各店
+  let rows=CNY.map(r=>{const a=r[1].reduce((x,y)=>x+y,0), c=r[2].reduce((x,y)=>x+y,0); return {n:r[0],r,a,c,d:c-a};});
+  const down=rows.filter(r=>r.d<0).length, up=rows.filter(r=>r.d>0).length;
+  $('#pc-lead').textContent=`${rows.length} 家：減少 ${down}、增加 ${up}、持平 ${rows.length-down-up}`;
+  if (pcFilter==='down') rows=rows.filter(r=>r.d<0); if (pcFilter==='up') rows=rows.filter(r=>r.d>0);
+  const alias={'門市 38':'門市 38'};
+  const e=v=>v||'';
+  rows.sort((x,y)=>(!x.c)-(!y.c)||x.d-y.d||y.c-x.c);   // 減最多的排最上面；今年完全沒叫的（多半已歇業）放最後
+  const dmax=Math.max(...rows.map(r=>Math.abs(r.d)),1), wmax=Math.max(...CNY.flatMap(r=>[...r[1],...r[2]]),1);
+  const wk=(arr,c,lab)=>arr.map((v,j)=>`<i style="height:${v?Math.max(2,v/wmax*22):0}px;background:${c}" title="${lab[j]}：${v||0} 包"></i>`).join('');
+  const dbar=d=>`<span class="pdv"><i class="${d<0?'neg':'pos'}" style="${d<0?'right':'left'}:50%;width:${Math.abs(d)/dmax*50}%"></i></span>`;
+  $('#pc-tbl').innerHTML=`<thead><tr><th style="text-align:left">店家</th><th style="text-align:right">${PC[0].k}</th><th style="text-align:right">${PC[1].k}</th><th style="text-align:right">增減（包）</th><th style="text-align:right">增減%</th><th style="text-align:left">每週</th></tr></thead><tbody>`+
+    rows.map(o=>{const nm=alias[o.n]||o.n, ok=D.stores[nm]; return `<tr class="${ok?'click':''}" data-store="${ok?nm:''}"><td style="text-align:left">${o.n}${o.c?'':' <span class="tag info">今年沒叫</span>'}</td><td style="text-align:right">${o.a}</td><td style="text-align:right"><b>${o.c}</b></td><td style="text-align:right;white-space:nowrap"><b class="${o.d<0?'bad':o.d>0?'good':''}" style="display:inline-block;min-width:2.2em;text-align:right;margin-right:8px">${o.d>0?'+':''}${o.d}</b>${dbar(o.d)}</td><td style="text-align:right">${o.a?`<span class="${cls(pct(o.c,o.a))}">${pctS(pct(o.c,o.a))}</span>`:'<span class="tag info">新增</span>'}</td><td style="text-align:left"><span class="pwk">${wk(o.r[1],'var(--prev)',PC[0].wk)}<em></em>${wk(o.r[2],'var(--cur)',PC[1].wk)}</span></td></tr>`}).join('')+'</tbody>';
+}
+
+/* ---- 外部廠商分頁 ---- */
+const VK = Object.keys(V), VCLS = {'廠商 A':'vc1','廠商 B':'vc2','廠商 C':'vc3','廠商 D':'vc4'};
+const vMonth = (k,m) => { const r=V[k].month.find(t=>t[0]===m); return r?r[4]:0; };
+function renderVendorOv(){
+  const ms=['9月','10月','11月'], idx={'9月':8,'10月':9,'11月':10};
+  const hq=m=>S.reduce((a,s)=>a+(s.amt26[idx[m]]||0),0);
+  const tot=m=>VK.reduce((a,k)=>a+vMonth(k,m),0);
+  const all=ms.reduce((a,m)=>a+tot(m),0), allHq=ms.reduce((a,m)=>a+hq(m),0);
+  const used=new Set(VK.flatMap(k=>V[k].st.map(r=>r[0])).filter(n=>D.stores[n]));
+  $('#vo-lead').innerHTML=`2026 年 9–11 月向四家廠商叫貨 <b>${wan(all)}</b>元，約為同期總部叫貨的 <b>${(all/allHq*100).toFixed(1)}%</b>。11 月 <b>${wan(tot('11月'))}</b>元，比上月 <b class="good">${pctS(pct(tot('11月'),tot('10月')))}</b>，主要來自門市 32與門市 06。`;
+  $('#vo-legend').innerHTML=VK.map(k=>`<span class="${VCLS[k]}"><i class="vdot"></i><b>${k}</b></span>`).join('');
+  // 每月四家並排長條；組上方寫當月合計與占總部比例
+  const W=900,H=320,L=56,R=10,T=46,B=34, mxv=Math.max(...ms.flatMap(m=>VK.map(k=>vMonth(k,m)))), max=Math.ceil(mxv*1.15/10000)*10000, gw=(W-L-R)/ms.length, y=t=>T+(H-T-B)*(1-t/max);
+  let g='';
+  for (let t=0;t<=max;t+=10000) g+=`<line x1="${L}" x2="${W-R}" y1="${y(t)}" y2="${y(t)}" stroke="var(--grid)"/><text x="${L-8}" y="${y(t)+5}" text-anchor="end">${t/10000}萬</text>`;
+  ms.forEach((m,i)=>{ const x0=L+i*gw+gw*.12, bw=gw*.76/VK.length;
+    VK.forEach((k,j)=>{ const v=vMonth(k,m), x=x0+j*bw+2, w=bw-4;
+      if(!v){ g+=`<text x="${x+w/2}" y="${y(0)-6}" text-anchor="middle" style="fill:var(--muted);font-size:13px">—</text>`; return; }
+      g+=`<rect class="${VCLS[k]}" x="${x}" y="${y(v)}" width="${w}" height="${y(0)-y(v)}" fill="var(--vc)" rx="2"><title>${m} ${k}：${fmt(v)} 元</title></rect>`;
+      g+=`<text x="${x+w/2}" y="${y(v)-6}" text-anchor="middle" style="fill:var(--ink);font-size:13px">${(v/10000).toFixed(1)}</text>`; });
+    g+=`<text x="${L+i*gw+gw/2}" y="${T-24}" text-anchor="middle" style="fill:var(--ink);font-weight:600">合計 ${wan(tot(m))}｜占總部 ${(tot(m)/hq(m)*100).toFixed(1)}%</text>`;
+    g+=`<text x="${L+i*gw+gw/2}" y="${H-8}" text-anchor="middle" style="fill:var(--ink)">${m}</text>`; });
+  g+=`<line x1="${L}" x2="${W-R}" y1="${y(0)}" y2="${y(0)}" stroke="var(--muted)"/>`;
+  $('#vo-chart').innerHTML=`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" style="font-size:15px">${g}</svg>`;
+  // 品項排行
+  $('#vo-items').innerHTML=VK.map(k=>{ const t=[...V[k].top].sort((a,b)=>b[2]-a[2]).slice(0,10), mx=t[0][2], sum=V[k].top.reduce((a,r)=>a+r[2],0);
+    return `<div class="vcol ${VCLS[k]}"><h3><button type="button" class="lnk" data-v="${k}"><i class="vdot"></i>${k}</button></h3>`+
+      t.map((r,i)=>`<div class="ibar"><span class="t" title="${r[0]}">${i+1}. ${r[0]}</span><span class="b" style="width:${r[2]/mx*100}%"></span><span class="n">${fmt(r[2])}</span></div>`).join('')+`</div>`; }).join('');
+}
+
+/* ---- 異常清單 ---- */
+function renderAlerts(){
+  const rows=S.flatMap(s=>s.alerts.map(a=>({...a,store:s.name})));
+  const ord={hi:0,mid:1,info:2}; rows.sort((a,b)=>(a.known?3:ord[a.lv])-(b.known?3:ord[b.lv]));
+  const c=k=>rows.filter(r=>!r.known&&r.lv===k).length;
+  if (0) $('#al-lead').innerHTML=`2026 年 11 月共 <b>${rows.length}</b> 筆：高 <b class="bad">${c('hi')}</b>、中 <b class="warnc">${c('mid')}</b>、提示 ${c('info')}、已知原因 ${rows.filter(r=>r.known).length}。目前只用第一階段的金額規則。`;
+  if ($('#al-tbl')) $('#al-tbl tbody').innerHTML=rows.map(r=>`<tr class="click" data-store="${r.store}"><td>${r.known?'<span class="tag known">已知原因</span>':`<span class="tag ${LV[r.lv][1]}">${LV[r.lv][0]}</span>`}</td><td>${r.store}</td><td class="wrapc">${r.rule}</td><td class="wrapc">${r.txt}${r.known?`（${r.known}）`:''}</td><td><button type="button" class="btn sm" onclick="event.stopPropagation()">標記已處理</button></td></tr>`).join('');
+}
+function renderRules(){ const h=RULES.map(r=>`<tr><td><b>${r[0]}</b></td><td>${r[1]}</td><td>${PH[r[2]]}</td></tr>`).join(''); $('#rule-tbl').innerHTML=h; $('#rule-tbl2').innerHTML=h; }
+
+/* ---- 輸入資料 ---- */
+const EN = {
+  bean:['咖啡豆銷量','系統匯出的銷貨單明細原始檔會自動依店、依月加總包數；也可用範本。',[['年份・月份','哪個月的資料'],['編號・店家','對到店家名單'],['包數','1 包 = 5 公斤'],['囤貨（另一分頁）','囤貨公斤、是否扣除、備註']]],
+  amt:['叫貨','上傳系統匯出的銷貨單明細（全品項），自動算出各店每月叫貨金額與品項；也可用範本或手動填每月叫貨金額。囤貨扣除比照咖啡豆，另外記錄。',[['年份・月份','哪個月的資料'],['店家','對到店家名單（可用別名）'],['叫貨金額','含稅，可為負數（退貨、沖銷）'],['囤貨扣除金額','另外記錄，比照豆子囤貨，可選擇不扣除'],['備註','例如：事故歇業、更換業主']]],
+  vendor:['外部廠商叫貨','上傳廠商 A、廠商 B、廠商 C、廠商 D的原始叫貨報表（每一列：日期、店家、品項、數量、金額），四家各自獨立統計，結果顯示在「外部廠商」分頁。原表空白的數量或金額不計入，另列提醒。',[['廠商','廠商 A／廠商 B／廠商 C／廠商 D'],['日期或月份','叫貨日期'],['店家','對到店家名單'],['品項','品項名稱'],['數量・未稅・含稅','原表空白的數量或金額不計入加總，另列提醒']]],
+  detail:['全品項銷貨單明細','需逐筆明細：取得系統匯出檔後新增。有了它就能算品項，叫貨金額也不用再手填。',[['日期-單號','一張單算一次叫貨'],['品項','含咖啡豆與其他所有品項'],['數量','負數為退貨、沖銷'],['金額','未稅或含稅，需確認'],['客戶','對到店家名單']]],
+};
+function renderEntry(t){
+  document.querySelectorAll('#en-types .mode').forEach(b=>b.setAttribute('aria-pressed',b.dataset.t===t));
+  const e=EN[t]; $('#en-desc').textContent=e[1];
+  $('#en-hand').disabled = (t==='vendor'); $('#en-hand').style.opacity=$('#en-hand').disabled?.4:1;
+}
+
+/* ---- 店家名單 ---- */
+function renderMaster(){
+  const alias={'門市 06':'門市 06','門市 38':'門市 38','門市 17':'門市 17','門市 10':'門市 10','門市 30':'門市 30'};
+  const grp=c=>!c?'待設定':c.startsWith('LAOO')?'LAOO 直營':c[0]==='A'?'A 系列門市':c[0]==='B'?'B 系列門市':'其他';
+  const rows=S.map(s=>[s.code||'<span class="warnc">未填</span>',s.name,alias[s.name]||'',grp(s.code),statusOf(s),s.code?'':'新店家，請補編號'])
+    .concat([['特殊','門市 43','','非老窩客戶','排除於門市統計','只叫咖啡豆'],['特殊','門市 44','','非老窩客戶','排除於門市統計','只叫咖啡豆'],['—','總公司','','非門市','排除於門市統計','出現在廠商 A叫貨'],['—','門市 42','','B 系列門市','已歇業',''],['—','門市 41','','LAOO 直營','已歇業','']]);
+  $('#ms-tbl tbody').innerHTML=rows.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td><td style="text-align:left" class="muted">${r[2]}</td><td style="text-align:left">${r[3]}</td><td style="text-align:left">${r[4]}</td><td style="text-align:left" class="muted">${r[5]}</td><td><button type="button" class="btn sm">編輯</button></td></tr>`).join('');
+}
+
+/* ---- 切換分頁、點店名 ---- */
+function buildToc(){
+  const v=document.querySelector('[data-view]:not([hidden])'), cards=v?[...v.querySelectorAll(':scope > section.card')]:[];
+  const items=cards.map((c,i)=>{ const h=c.querySelector('h2'); if(!h) return ''; if(!c.id) c.id='sec-'+(v.dataset.view)+'-'+i;
+    const t=(h.childNodes[0]?.textContent||h.textContent).replace(/[：:]\s*$/,'').replace(/（元）|^2026 年/g,'').trim(); return `<button type="button" data-jump="${c.id}">${t}</button>`; }).join('');
+  $('#toc-list').innerHTML=items; $('#secbar').hidden=!items; spy();
+}
+/* 捲動時標出目前在哪個區塊 */
+function spy(){ const bs=[...document.querySelectorAll('#toc-list [data-jump]')]; let cur=null;
+  bs.forEach(b=>{ const el=document.getElementById(b.dataset.jump); if(el && el.getBoundingClientRect().top<=120) cur=b; });
+  bs.forEach(b=>b.setAttribute('aria-current', b===cur)); if(cur) cur.scrollIntoView({block:'nearest',inline:'nearest'}); }
+addEventListener('scroll',()=>requestAnimationFrame(spy),{passive:true});
+function show(tab, btn){ document.querySelectorAll('[data-view]').forEach(v=>v.hidden=v.dataset.view!==tab); document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-pressed', btn ? b===btn : b.dataset.tab===tab)); window.scrollTo(0,0); buildToc(); }
+document.querySelectorAll('#tabs button').forEach(b=>b.addEventListener('click',()=>show(b.dataset.tab, b)));
+document.addEventListener('click',e=>{
+  const jp=e.target.closest('[data-jump]'); if (jp){ if (jp.dataset.jump==='top') window.scrollTo({top:0,behavior:'smooth'}); else { if (jp.dataset.jump==='st-card') stOpen(true); document.getElementById(jp.dataset.jump).scrollIntoView({behavior:'smooth',block:'start'}); } return; }
+  const go=e.target.closest('[data-go]'); if (go){ e.preventDefault(); show(go.dataset.go); return; }
+  const st=e.target.closest('[data-store]'); if (st && st.dataset.store){ if ($('[data-view="order"]').hidden) show('order'); renderStore(st.dataset.store); stOpen(true); $('#st-card').scrollIntoView({behavior:'smooth'}); return; }
+  if (e.target.closest('#st-toggle')){ stOpen($('#st-body').hidden); return; }
+  const t10=e.target.closest('[data-t10]'); if (t10){ t10Mode=t10.dataset.t10; renderTop10(); return; }
+  const of=e.target.closest('[data-of]'); if (of){ const on=of.dataset.of==='flag'; $('#ov-tbl').classList.toggle('only',on); document.querySelectorAll('#of-seg .btn').forEach(b=>b.setAttribute('aria-pressed',(b.dataset.of==='flag')===on)); if (of.classList.contains('kbtn')) $('#ov-tbl').scrollIntoView({behavior:'smooth',block:'start'}); return; }
+  if (e.target.closest('#pc-toggle')){ pcOpen($('#pc-body').hidden); return; }
+  const pf=e.target.closest('[data-pf]'); if (pf){ pcOpen(true); pcFilter=pf.dataset.pf; document.querySelectorAll('#pc-filter .btn').forEach(x=>x.setAttribute('aria-pressed',x===pf)); renderPeriod(); return; }
+  const vb=e.target.closest('[data-v]'); if (vb){ renderVendor(vb.dataset.v); if (vb.classList.contains('lnk')) $('#vd-seg').closest('section').scrollIntoView({behavior:'smooth'}); return; }
+  const tb=e.target.closest('#en-types .mode'); if (tb){ renderEntry(tb.dataset.t); return; }
+});
+$('#st-pick').innerHTML=S.map(s=>`<option>${s.name}</option>`).join('');
+$('#st-pick').addEventListener('change',e=>{ renderStore(e.target.value); stOpen(true); });
+
+buildToc(); renderOv(); renderMonthChart(); renderTop10(); renderStore('門市 09'); renderVendorOv(); renderVendor('廠商 A'); renderPeriod(); renderEntry('amt');
+</script>
+</body>
+</html>
